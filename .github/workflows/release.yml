@@ -1,0 +1,75 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit on main to release
+        required: true
+        type: string
+      version:
+        description: Version without a leading v
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        bash: ["5.2.37", "5.3.0"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha }}
+      - name: version matches the tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ inputs.sha }}"
+          test "$(tr -d '[:space:]' < VERSION)" = "${{ inputs.version }}"
+          grep -q "^## ${{ inputs.version }}$" CHANGELOG.md
+          git fetch --tags origin
+          if git rev-parse "v${{ inputs.version }}" >/dev/null 2>&1; then
+            echo "tag v${{ inputs.version }} already exists" >&2
+            exit 1
+          fi
+      - name: build pinned bash
+        run: bash dev/tools.sh "bash-${{ matrix.bash }}"
+      - name: use pinned bash
+        run: echo "${HOME}/.cache/bash-probe/tools/bash-${{ matrix.bash }}/bin" >> "$GITHUB_PATH"
+      - name: checks
+        run: |
+          bash dev/selftest.sh
+          bash dev/shellcheck.sh
+          bash dev/contract.sh
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha }}
+      - name: tag the verified commit
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(tr -d '[:space:]' < VERSION)" = "$VERSION"
+          git tag "v${VERSION}" "$SHA"
+          git push origin "v${VERSION}"

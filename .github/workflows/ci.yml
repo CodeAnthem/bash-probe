@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        bash: ["5.2.37", "5.3.0"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: build pinned bash
+        run: bash dev/tools.sh "bash-${{ matrix.bash }}"
+      - name: use pinned bash
+        run: echo "${HOME}/.cache/bash-probe/tools/bash-${{ matrix.bash }}/bin" >> "$GITHUB_PATH"
+      - name: bash version
+        run: bash -c '[[ "$(printf "%s.%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}")" == "${{ matrix.bash }}" ]]'
+      - name: selftest
+        run: bash dev/selftest.sh
+      - name: shellcheck
+        run: bash dev/shellcheck.sh
+      - name: contract
+        run: bash dev/contract.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fail-log-${{ matrix.bash }}
+          path: .bashTestSuite.fail.log
+          if-no-files-found: ignore

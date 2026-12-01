@@ -1,0 +1,18 @@
+# Contributing
+
+Verified interpreters: Bash 5.2.37 and 5.3.0. Bash 4.3 is still the intended floor and is not verified. Git, `curl`, `gpg`, `make`, and `sha256sum` are used by `bash dev/tools.sh`. CI builds Bash 5.2.37 and 5.3.0 from `dev/pins.sh` only after the maintainer signature and the SHA-256 both match, then runs the same checks on each. The 5.2.37 build adds `-Wno-error=implicit-function-declaration` because GCC 14 rejects an implicit `write` in that release's bundled termcap. It does not run Bash 4.3.
+
+```bash
+bash dev/tools.sh
+bash dev/selftest.sh
+bash dev/shellcheck.sh
+bash dev/contract.sh
+```
+
+`dev/tools.sh` downloads ShellCheck 0.11.0 and Bats 1.13.0 on Linux x86_64 and checks the pins in `dev/pins.sh`. On another platform, install those versions and set `SHELLCHECK_BIN` and `BATS_BIN`. After that, the three checks do not use the network.
+
+`dev/selftest.sh` is the native suite. `dev/contract.sh` is the external Bats suite and stops at 60 seconds (`BASHPROBE_CONTRACT_DEADLINE`). Bats is not needed by a project that only runs BashProbe.
+
+Versions are in `VERSION`. Tags look like `v0.2.0` and are not moved. Before 1.0.0, a breaking change is allowed only in a minor version and must be described in `CHANGELOG.md`. A patch does not change the contract. A dev-tool pin change does not by itself require a release.
+
+Do not commit `.cache/` or a fail log.
