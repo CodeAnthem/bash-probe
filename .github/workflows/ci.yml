@@ -35,4 +35,5 @@ jobs:
         with:
           name: fail-log-${{ matrix.bash }}
           path: .bashTestSuite.fail.log
+          include-hidden-files: true
           if-no-files-found: ignore
