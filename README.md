@@ -1,14 +1,27 @@
 # BashProbe
 
+[![lines of code](https://raw.githubusercontent.com/CodeAnthem/bash-probe/images/loc.svg)](https://github.com/CodeAnthem/bash-probe)
+[![CI](https://github.com/CodeAnthem/bash-probe/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeAnthem/bash-probe/actions/workflows/ci.yml)
+[![latest release](https://img.shields.io/github/v/release/CodeAnthem/bash-probe)](https://github.com/CodeAnthem/bash-probe/releases/latest)
+[![Bash](https://img.shields.io/badge/Bash-shell-4EAA25?logo=gnu-bash&logoColor=white)](https://www.gnu.org/software/bash/)
+[![last commit](https://img.shields.io/github/last-commit/CodeAnthem/bash-probe)](https://github.com/CodeAnthem/bash-probe/commits/main)
+[![MIT](https://img.shields.io/github/license/CodeAnthem/bash-probe)](LICENSE)
+
 BashProbe runs Bash `*_TEST.sh` files one process at a time. A pass prints `OK`. A failure prints `FAIL <n> <log>` and leaves the reasons in that log. Leftover stdout or stderr from a test file is a failure. The terminal is restored after each file.
 
 The commands are `src/main.sh` and, once sourced, `bts`, `bts_pass`, `bts_fail`, `bts_section`, `assert_eq`, `assert_ne`, `assert_rc`, `assert_contains`, `assert_not_contains`, `assert_capture`, and `bts_fixture`. A file may also define `bts_setup` and `bts_teardown`.
 
-## Requirements
+## Compatibility
 
-Verified on Bash 5.2.37 and 5.3.0. Bash 4.3 remains the intended older floor and is not verified: the 4.3.30 sources from `ftp.gnu.org` did not build on this host.
+| Bash | Result |
+|------|--------|
+| 5.2.37 | Verified. Required check `check (5.2.37)` |
+| 5.3.0 | Verified. Required check `check (5.3.0)` |
+| 4.3 | Unverified. Still the intended older floor. The 4.3.30 sources were not built on this host. Not a required check |
+| 5.3.20 | Unverified. Not executed, and not a support claim |
+| older than 4.3 | Unsupported |
 
-No package manager is required to run a suite. Development installs are in [CONTRIBUTING.md](CONTRIBUTING.md).
+No package manager is required to run a suite. Nix is not required. Development installs are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install
 
@@ -29,6 +42,13 @@ Record with `bts_pass` and `bts_fail`, or with one of the helpers. Any other byt
 suite_lookup() {
     got="$(feature_get a)"
     assert_eq "$got" "1" "known key returns the value"
+}
+
+suite_temp() {
+    local dir
+    bts_fixture dir
+    printf 'ok\n' >"$dir/note"
+    assert_rc 0 "note exists" test -s "$dir/note"
 }
 ```
 

@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
+  check:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -60,7 +60,7 @@ jobs:
           bash dev/contract.sh
 
   publish:
-    needs: verify
+    needs: check
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -13,6 +13,6 @@ bash dev/contract.sh
 
 `dev/selftest.sh` is the native suite. `dev/contract.sh` is the external Bats suite and stops at 60 seconds (`BASHPROBE_CONTRACT_DEADLINE`). Bats is not needed by a project that only runs BashProbe.
 
-Versions are in `VERSION`. Tags look like `v0.2.0` and are not moved. Before 1.0.0, a breaking change is allowed only in a minor version and must be described in `CHANGELOG.md`. A patch does not change the contract. A dev-tool pin change does not by itself require a release.
+Versions are in `VERSION`. The release workflow checks out that exact commit, runs the same `check` matrix as pull requests, and only then may publish. Tags look like `v0.3.0` and are not moved. The LOC badge counts `src/**/*.sh` on `main` and on manual dispatch. It does not run on pull requests. Before 1.0.0, a breaking change is allowed only in a minor version and must be described in `CHANGELOG.md`. A patch does not change the contract. A dev-tool pin change does not by itself require a release.
 
 Do not commit `.cache/` or a fail log.
