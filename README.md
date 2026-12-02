@@ -23,23 +23,25 @@ The commands are `src/main.sh` and, once sourced, `bts`, `bts_pass`, `bts_fail`,
 
 No package manager is required to run a suite. Nix is not required. Development installs are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+A run needs Bash, `find`, `sort`, `mktemp`, `mkdir`, `rm`, and `cat`. `stty` is used only to restore a controlling terminal.
+
 ## Install
 
 Clone the repository and call `src/main.sh`. There is no install step.
 
 ```bash
+git clone https://github.com/CodeAnthem/bash-probe.git
+cd bash-probe
 bash src/main.sh path/to/feature_TEST.sh
-bash dev/selftest.sh
 ```
 
-## Test file
-
-A test file is named `*_TEST.sh`. It defines one or more `suite_<name>` functions. The runner sources the file and calls each new `suite_*` function in `LC_ALL=C` order. `suite_z` written above `suite_a` runs second. `setup_TEST.sh` is not collected when you pass a directory, and it is not sourced for you. If `find` cannot search a directory, discovery fails.
-
-Record with `bts_pass` and `bts_fail`, or with one of the helpers. Any other byte on stdout or stderr is a leak, including a blank line, a trailing newline, and text shaped like a runner line. Runner status goes to a report file, not to the test's stdout or stderr. A joined condition stays one `if`: the helpers each record one result.
-
 ```bash
+feature_get() {
+    [[ "$1" == a ]] && printf '1\n'
+}
+
 suite_lookup() {
+    local got
     got="$(feature_get a)"
     assert_eq "$got" "1" "known key returns the value"
 }
@@ -51,6 +53,14 @@ suite_temp() {
     assert_rc 0 "note exists" test -s "$dir/note"
 }
 ```
+
+Save that as `lookup_TEST.sh` and run `bash src/main.sh lookup_TEST.sh`.
+
+## Test file
+
+A test file is named `*_TEST.sh`. It defines one or more `suite_<name>` functions. The runner sources the file and calls each new `suite_*` function in `LC_ALL=C` order. `suite_z` written above `suite_a` runs second. `setup_TEST.sh` is not collected when you pass a directory, and it is not sourced for you. If `find` cannot search a directory, discovery fails.
+
+Record with `bts_pass` and `bts_fail`, or with one of the helpers. Any other byte on stdout or stderr is a leak, including a blank line, a trailing newline, and text shaped like a runner line. Runner status goes to a report file, not to the test's stdout or stderr. A joined condition stays one `if`: the helpers each record one result.
 
 | Call | Arguments | Effect |
 |------|-----------|--------|
