@@ -47,18 +47,24 @@ _bts_case_fail() {
 }
 
 _bts_summary() {
-    local passed="${bts_config[passed]:-0}"
-    local failed="${bts_config[failed]:-0}"
+    local _bts_sum_passed="${bts_config[passed]:-0}"
+    local _bts_sum_failed="${bts_config[failed]:-0}"
+    local _bts_sum_total=""
     _bts_print ""
     bts_section "Test summary"
-    _bts_print "  Passed: ${passed}"
-    _bts_print "  Failed: ${failed}"
-    _bts_print "  Total:  $((passed + failed))"
-    if [[ "$failed" -eq 0 ]]; then
+    _bts_print "  Passed: ${_bts_sum_passed}"
+    _bts_print "  Failed: ${_bts_sum_failed}"
+    _bts_sum_total="$(_bts_add_u64 "$_bts_sum_passed" "$_bts_sum_failed" 2>/dev/null)" || _bts_sum_total=""
+    if [[ -n "$_bts_sum_total" ]]; then
+        _bts_print "  Total:  ${_bts_sum_total}"
+    else
+        _bts_print "  Total:  unavailable"
+    fi
+    if _bts_outcome_ok; then
         _bts_print ""
         _bts_print "  [${bts_config[ok]}] - All tests passed"
         return 0
     fi
-    _bts_print "  [${bts_config[fail]}] - ${failed} test(s) failed"
+    _bts_print "  [${bts_config[fail]}] - ${_bts_sum_failed} test(s) failed"
     return 1
 }

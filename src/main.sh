@@ -141,6 +141,7 @@ bts() {
     bts_config[passed]=0
     bts_config[failed]=0
     bts_config[log_context]=
+    bts_config["accounting"]=""
     _bts_ttySave
     local prev_exit
     prev_exit="$(trap -p EXIT || true)"
@@ -149,7 +150,9 @@ bts() {
         _bts_isolateFile "$file" "$body" "$work"
     done
 
-    _bts_writeFailLog "${bts_config[passed]}" "${bts_config[failed]}" "${#files[@]}" "$body" "$log"
+    if ! _bts_writeFailLog "${bts_config[passed]}" "${bts_config[failed]}" "${#files[@]}" "$body" "$log"; then
+        bts_config["accounting"]=bad
+    fi
     _bts_runCleanup
     if [[ -n "$prev_exit" ]]; then
         eval "$prev_exit"
@@ -161,12 +164,12 @@ bts() {
         _bts_summary
         return $?
     fi
-    if ((bts_config[failed] > 0)); then
-        bts_status "FAIL ${bts_config[failed]} ${log}"
-        return 1
+    if _bts_outcome_ok; then
+        bts_status "OK"
+        return 0
     fi
-    bts_status "OK"
-    return 0
+    bts_status "FAIL ${bts_config[failed]} ${log}"
+    return 1
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
@@ -190,13 +193,18 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
         if ((_bts_exec_rc != 0)); then
             exit 1
         fi
+        if ! _bts_counts_valid; then
+            _bts_invalidateCounts
+            exit 4
+        fi
         bts_config[clean]=1
         if ! _bts_writeCounts; then
-            # Leave the current EXIT trap installed. It still runs.
+            # Drop a partial record. The EXIT trap still runs.
+            _bts_invalidateCounts
             exit 1
         fi
         # The trap stays. _bts_writeCounts will not replace a clean=1 record.
-        if ((bts_config[failed] > 0)); then
+        if ! _bts_outcome_ok; then
             exit 1
         fi
         exit 0
