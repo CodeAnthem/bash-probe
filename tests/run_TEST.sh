@@ -680,6 +680,78 @@ EOF
         bts_fail "blankexit log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
     fi
 
+    _bts_write "${tmp}/exit1_TEST.sh" <<'EOF'
+suite_exit1() {
+    bts_pass "ok"
+    trap 'exit 1' EXIT
+}
+EOF
+    _bts_capture "$log" "${tmp}/exit1_TEST.sh"
+    _bts_expect_rc "silent EXIT exit 1 is not a pass" 1
+    if grep -q '^CRASH rc=1$' "$log"; then
+        bts_pass "silent EXIT exit 1 is a crash"
+    else
+        bts_fail "exit1 log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+    fi
+
+    _bts_write "${tmp}/exit7_TEST.sh" <<'EOF'
+suite_exit7() {
+    bts_pass "ok"
+    trap 'exit 7' EXIT
+}
+EOF
+    _bts_capture "$log" "${tmp}/exit7_TEST.sh"
+    _bts_expect_rc "silent EXIT exit 7 is not a pass" 1
+    if grep -q '^CRASH rc=7$' "$log"; then
+        bts_pass "silent EXIT exit 7 is a crash"
+    else
+        bts_fail "exit7 log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+    fi
+
+    _bts_write "${tmp}/signal_TEST.sh" <<'EOF'
+suite_signal() {
+    bts_pass "ok"
+    trap 'kill -TERM $$' EXIT
+}
+EOF
+    _bts_capture "$log" "${tmp}/signal_TEST.sh"
+    _bts_expect_rc "signal after accounting is not a pass" 1
+    if grep -q '^CRASH rc=143$' "$log"; then
+        bts_pass "signal after accounting is a crash"
+    else
+        bts_fail "signal log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+    fi
+
+    _bts_write "${tmp}/handlerfail_TEST.sh" <<'EOF'
+suite_handlerfail() {
+    bts_pass "before"
+    trap 'bts_fail "from handler"' EXIT
+}
+EOF
+    _bts_capture "$log" "${tmp}/handlerfail_TEST.sh"
+    _bts_expect_rc "EXIT assertion fails the run" 1
+    body="$(cat "$log" 2>/dev/null || true)"
+    if [[ "$body" == *"FAIL from handler"* && "$body" != *"CRASH rc="* ]]; then
+        bts_pass "EXIT assertion is counted and is not a crash"
+    else
+        bts_fail "handlerfail log=$(printf '%q' "$body")"
+    fi
+
+    _bts_write "${tmp}/handlerexit_TEST.sh" <<'EOF'
+suite_handlerexit() {
+    bts_pass "before"
+    trap 'bts_fail "from handler"; exit 1' EXIT
+}
+EOF
+    _bts_capture "$log" "${tmp}/handlerexit_TEST.sh"
+    _bts_expect_rc "EXIT assertion then exit 1 fails the run" 1
+    body="$(cat "$log" 2>/dev/null || true)"
+    if [[ "$body" == *"FAIL from handler"* && "$body" != *"CRASH rc="* ]]; then
+        bts_pass "EXIT assertion then exit 1 stays an assertion failure"
+    else
+        bts_fail "handlerexit log=$(printf '%q' "$body")"
+    fi
+
     rm -rf "$tmp"
 }
 

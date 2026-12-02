@@ -67,7 +67,7 @@ This repository uses Bats only in `tests/contract.bats`, to watch BashProbe from
 
 - There is no per-file timeout. `dev/contract.sh` stops at 60 seconds. A native run can still hang. A deadline inside the runner is later work.
 - Suite order is `LC_ALL=C`. It is not source order.
-- `exit` before the runner marks the file finished is `CRASH`. Passes already counted are kept when the EXIT trap still writes the counts. A trap that does not write them drops those passes. A normal return records success, then the file's EXIT handler still runs. The runner's counts writer does not replace that success record. Output from the handler is a leak. Later suites in that file do not run after `exit`.
+- `exit` before the runner marks the file finished is `CRASH`. Passes already counted are kept when the EXIT trap still writes the counts. A trap that does not write them drops those passes. A normal return records success, then the file's EXIT handler still runs. The runner's counts writer does not replace that success record. Output from the handler is a leak. A handler that then exits 0 is finished. A handler that exits 1 is an assertion failure only when the counts recorded a failure. Any other status, including a signal, is `CRASH`. `bts_fail` in the handler is counted. Later suites in that file do not run after `exit`.
 - A counts field that is not an unsigned integer is `CRASH`. It is not used in arithmetic.
 - `SIGKILL` of a file is recorded as `CRASH` with status 137. The shell may also print `Killed` on stderr.
 

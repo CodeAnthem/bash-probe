@@ -310,6 +310,68 @@ EOF
     [ "$(cat "${FIX}/badwrite.side")" = "side" ]
 }
 
+@test "a silent EXIT handler that exits 1 is a crash" {
+    _write "${FIX}/exit1_TEST.sh" <<'EOF'
+suite_exit1() {
+    bts_pass "ok"
+    trap 'exit 1' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/exit1_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^CRASH rc=1$' "${FIX}/fail.log"
+}
+
+@test "a silent EXIT handler that exits 7 is a crash" {
+    _write "${FIX}/exit7_TEST.sh" <<'EOF'
+suite_exit7() {
+    bts_pass "ok"
+    trap 'exit 7' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/exit7_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^CRASH rc=7$' "${FIX}/fail.log"
+}
+
+@test "a signal after successful accounting is a crash" {
+    _write "${FIX}/signal_TEST.sh" <<'EOF'
+suite_signal() {
+    bts_pass "ok"
+    trap 'kill -TERM $$' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/signal_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^CRASH rc=143$' "${FIX}/fail.log"
+}
+
+@test "bts_fail inside an EXIT handler is counted" {
+    _write "${FIX}/handlerfail_TEST.sh" <<'EOF'
+suite_handlerfail() {
+    bts_pass "before"
+    trap 'bts_fail "from handler"' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/handlerfail_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"FAIL from handler"* ]]
+    [[ "$(cat "${FIX}/fail.log")" != *"CRASH rc="* ]]
+}
+
+@test "bts_fail then exit 1 in an EXIT handler stays an assertion failure" {
+    _write "${FIX}/handlerexit_TEST.sh" <<'EOF'
+suite_handlerexit() {
+    bts_pass "before"
+    trap 'bts_fail "from handler"; exit 1' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/handlerexit_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"FAIL from handler"* ]]
+    [[ "$(cat "${FIX}/fail.log")" != *"CRASH rc="* ]]
+}
+
 @test "a blank line from the EXIT handler is kept with the CRASH" {
     _write "${FIX}/blankexit_TEST.sh" <<'EOF'
 suite_blankexit() {

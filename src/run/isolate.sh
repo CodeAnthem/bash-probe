@@ -39,15 +39,29 @@ _bts_countsAreSuccess() {
 
 _bts_writeCounts() {
     local dest="${bts_config[counts_file]:-}"
+    local clean="${bts_config[clean]:-0}"
     [[ -n "$dest" ]] || return 0
-    # A completed success record stays. The EXIT trap must not replace it.
-    if _bts_countsAreSuccess "$dest"; then
+    # A later writer may refresh a success record. It may not replace one.
+    if [[ "$clean" != 1 ]] && _bts_countsAreSuccess "$dest"; then
         return 0
     fi
     printf 'passed=%s\nfailed=%s\nclean=%s\n' \
         "${bts_config[passed]:-0}" \
         "${bts_config[failed]:-0}" \
-        "${bts_config[clean]:-0}" >"$dest"
+        "$clean" >"$dest"
+}
+
+# rc 0 finishes normally. rc 1 is the assertion-failure exit, and only when
+# the counts file recorded a failure. Every other status is termination.
+_bts_completionUnexpected() {
+    local rc="$1" failed="$2"
+    if ((rc == 0)); then
+        return 1
+    fi
+    if ((rc == 1)) && ((10#$failed > 0)); then
+        return 1
+    fi
+    return 0
 }
 
 _bts_writeFailLog() {
@@ -180,4 +194,14 @@ _bts_isolateFile() {
     fi
 
     _bts_recordLeak "$out" "$body" "$file"
+    if _bts_completionUnexpected "$rc" "$child_failed"; then
+        {
+            printf '\nFILE %s\nCRASH rc=%s\n' "$file" "$rc"
+            if [[ -s "$out" ]]; then
+                sed 's/^/  /' "$out"
+            fi
+        } >>"$body"
+        bts_config[failed]=$((bts_config[failed] + 1))
+        bts_debug "crash $file rc=$rc"
+    fi
 }

@@ -6,6 +6,7 @@
 - A leak is any captured stdout or stderr byte, including a blank line, a trailing newline, and text shaped like a runner line.
 - Discovery fails when `find` fails. Suite names run in `LC_ALL=C` order.
 - A normal return records success, then the file's EXIT handler still runs. The runner's counts writer does not replace that record. A nonempty capture is a leak even when it contains only a NUL. A failed suite sort fails the file.
+- After that success record, exit status 0 is completion and exit status 1 is an assertion failure only when the counts file recorded one. Any other status, including a signal, is a crash. `bts_fail` inside the EXIT handler updates the counts file.
 
 ## 0.2.0
 
