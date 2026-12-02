@@ -667,14 +667,15 @@ EOF
         bts_fail "find was not executed"
     fi
 
-    rm -f "${tmp}/find.args" "${tmp}/euid"
+    rm -f "${tmp}/find.args" "${tmp}/euid" "${tmp}/which-find"
     root_rc=0
-    PATH="${tmp}/bin:${PATH}" _bts_run_as_root bash -c "id -u > '${tmp}/euid'; exec '${_BTS_RUN}' --log '${log}' '${tmp}/missing-root'" >"${tmp}/root.out" 2>"${tmp}/root.err" || root_rc=$?
+    # Pass PATH inside the namespace. unshare does not keep the caller's PATH.
+    _bts_run_as_root /usr/bin/env "PATH=${tmp}/bin:${PATH}" bash -c "id -u > '${tmp}/euid'; command -v find > '${tmp}/which-find'; exec '${_BTS_RUN}' --log '${log}' '${tmp}/missing-root'" >"${tmp}/root.out" 2>"${tmp}/root.err" || root_rc=$?
     id_got="$(cat "${tmp}/euid" 2>/dev/null || true)"
     if [[ "$id_got" == 0 && "$root_rc" -ne 0 && -s "${tmp}/find.args" ]]; then
         bts_pass "root discovery fails on a missing start path"
     else
-        bts_fail "root proof rc=${root_rc} euid=$(printf '%q' "$id_got") args=$(printf '%q' "$(cat "${tmp}/find.args" 2>/dev/null || true)")"
+        bts_fail "root proof rc=${root_rc} euid=$(printf '%q' "$id_got") find=$(printf '%q' "$(cat "${tmp}/which-find" 2>/dev/null || true)") args=$(printf '%q' "$(cat "${tmp}/find.args" 2>/dev/null || true)") err=$(printf '%q' "$(cat "${tmp}/root.err" 2>/dev/null || true)")"
     fi
 
     rm -rf "$tmp"
