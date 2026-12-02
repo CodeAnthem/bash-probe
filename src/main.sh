@@ -6,11 +6,12 @@
 # Description:   bash main.sh PATH…  or  source main.sh (test helpers only)
 # ==================================================================================================
 
-_BTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_BTS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_BTS_ROOT="$(cd "${_BTS_SRC}/.." && pwd)"
 
 if ! declare -p bts_config &>/dev/null; then
     declare -gA bts_config=(
-        [dir]="$_BTS_DIR"
+        [dir]="$_BTS_ROOT"
         [passed]=0
         [failed]=0
         [suite]=""
@@ -24,24 +25,24 @@ if ! declare -p bts_config &>/dev/null; then
         [ok]=OK
         [fail]=FAIL
     )
-    # shellcheck source=./logger.sh
-    source "${_BTS_DIR}/logger.sh"
-    # shellcheck source=./ui.sh
-    source "${_BTS_DIR}/ui.sh"
-    # shellcheck source=./assert.sh
-    source "${_BTS_DIR}/assert.sh"
-    # shellcheck source=./discover.sh
-    source "${_BTS_DIR}/discover.sh"
-    # shellcheck source=./execute.sh
-    source "${_BTS_DIR}/execute.sh"
-    # shellcheck source=./isolate.sh
-    source "${_BTS_DIR}/isolate.sh"
+    # shellcheck source=report/logger.sh
+    source "${_BTS_SRC}/report/logger.sh"
+    # shellcheck source=report/ui.sh
+    source "${_BTS_SRC}/report/ui.sh"
+    # shellcheck source=check/assert.sh
+    source "${_BTS_SRC}/check/assert.sh"
+    # shellcheck source=run/discover.sh
+    source "${_BTS_SRC}/run/discover.sh"
+    # shellcheck source=run/execute.sh
+    source "${_BTS_SRC}/run/execute.sh"
+    # shellcheck source=run/isolate.sh
+    source "${_BTS_SRC}/run/isolate.sh"
     _bts_ui_init
     _bts_logger_init
 fi
 
 _bts_usage() {
-    bts_status "Usage: main.sh [-f] [--log PATH] [--selftest] [--debug] [PATH ...]"
+    bts_status "Usage: src/main.sh [-f] [--log PATH] [--selftest] [--debug] [PATH ...]"
     bts_status "  PATH       *_TEST.sh file or directory of them"
     bts_status "  -f         print each case"
     bts_status "  --log PATH fail log (default \$PWD/.bashTestSuite.fail.log)"
@@ -173,9 +174,30 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     if [[ -n "${BTS_CHILD_FILE:-}" ]]; then
         _bts_child_file="$BTS_CHILD_FILE"
         unset BTS_CHILD_FILE BTS_COUNTS_FILE BTS_FAIL_LOG BTS_CURRENT_FILE BTS_FORMAT BTS_DEBUG
+        if [[ -z "${BTS_REPORT_FILE:-}" ]]; then
+            printf 'missing BTS_REPORT_FILE\n' >&2
+            exit 1
+        fi
+        # Lowest free fd at 10 or above. Do not hard-code 3.
+        # logger.sh reads the fd. ShellCheck does not see that use.
+        # shellcheck disable=SC2034
+        exec {BTS_REPORT_FD}>>"$BTS_REPORT_FILE"
         trap '_bts_writeCounts' EXIT
+        set +e
         _bts_executeFile "$_bts_child_file"
+        _bts_exec_rc=$?
+        set -e
+        if ((_bts_exec_rc != 0)); then
+            exit 1
+        fi
         bts_config[clean]=1
+        if _bts_writeCounts; then
+            # The file's EXIT trap must not replace this success record.
+            trap - EXIT
+        else
+            trap - EXIT
+            exit 1
+        fi
         if ((bts_config[failed] > 0)); then
             exit 1
         fi

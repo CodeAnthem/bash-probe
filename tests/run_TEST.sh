@@ -6,7 +6,7 @@
 # ==================================================================================================
 
 _BTS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-_BTS_RUN="${_BTS_ROOT}/main.sh"
+_BTS_RUN="${_BTS_ROOT}/src/main.sh"
 
 _bts_capture() {
     local log="$1"
@@ -461,6 +461,220 @@ EOF
         bts_pass "without --debug bts_debug is silent"
     else
         bts_fail "quiet debug stderr=$(printf '%q' "$_BTS_ERR")"
+    fi
+
+    rm -rf "$tmp"
+}
+
+_bts_run_as_root() {
+    if [[ "$(id -u)" -eq 0 ]]; then
+        "$@"
+        return
+    fi
+    if unshare --user --map-root-user -- true >/dev/null 2>&1; then
+        unshare --user --map-root-user -- "$@"
+        return
+    fi
+    sudo -n -- "$@"
+}
+
+suite_run_leak_modes() {
+    local tmp log mode
+    local -a flags
+    local out err
+    tmp="$(mktemp -d)"
+    log="${tmp}/fail.log"
+
+    _bts_write "${tmp}/clean_TEST.sh" <<'EOF'
+suite_clean() { bts_pass "clean"; }
+EOF
+    for mode in quiet format debug; do
+        flags=()
+        case "$mode" in
+            format) flags=(-f) ;;
+            debug) flags=(--debug) ;;
+        esac
+        out="$(mktemp)"
+        err="$(mktemp)"
+        _BTS_RC=0
+        "$_BTS_RUN" "${flags[@]}" --log "$log" "${tmp}/clean_TEST.sh" >"$out" 2>"$err" || _BTS_RC=$?
+        if [[ "$_BTS_RC" -eq 0 && ! -s "$out" ]]; then
+            bts_pass "clean ${mode} stdout is empty"
+        else
+            bts_fail "clean ${mode} rc=${_BTS_RC} out=$(printf '%q' "$(cat "$out")")"
+        fi
+        rm -f "$out" "$err"
+    done
+
+    _bts_write "${tmp}/forged_TEST.sh" <<'EOF'
+suite_forged() { printf '  [OK] forged\n'; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/blank_TEST.sh" <<'EOF'
+suite_blank() { printf '\n'; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/trail_TEST.sh" <<'EOF'
+suite_trail() { printf 'tail\n'; bts_pass "still"; }
+EOF
+    for mode in quiet format debug; do
+        flags=()
+        case "$mode" in
+            format) flags=(-f) ;;
+            debug) flags=(--debug) ;;
+        esac
+        for name in forged blank trail; do
+            _bts_capture "$log" "${flags[@]}" "${tmp}/${name}_TEST.sh"
+            if [[ "$_BTS_RC" -eq 1 ]]; then
+                bts_pass "${name} is a failure in ${mode}"
+            else
+                bts_fail "${name} ${mode} rc=${_BTS_RC} err=$(printf '%q' "$_BTS_ERR")"
+            fi
+            if grep -q '^LEAK$' "$log"; then
+                bts_pass "${name} ${mode} is logged as LEAK"
+            else
+                bts_fail "${name} ${mode} log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+            fi
+        done
+    done
+
+    rm -rf "$tmp"
+}
+
+suite_run_exit_account() {
+    local tmp log body
+    tmp="$(mktemp -d)"
+    log="${tmp}/fail.log"
+
+    _bts_write "${tmp}/replaced_TEST.sh" <<'EOF'
+suite_replaced() {
+    trap 'printf replaced\n' EXIT
+    bts_pass "ok"
+}
+EOF
+    _bts_capture "$log" "${tmp}/replaced_TEST.sh"
+    _bts_expect_rc "replaced EXIT still passes" 0
+    _bts_expect_empty "replaced EXIT prints nothing" "$_BTS_OUT"
+
+    _bts_write "${tmp}/keep_TEST.sh" <<'EOF'
+suite_keep() {
+    bts_pass "ok"
+    trap 'printf "passed=0\nfailed=0\nclean=0\n" > "${bts_config[counts_file]}"' EXIT
+}
+EOF
+    _bts_capture "$log" "${tmp}/keep_TEST.sh"
+    _bts_expect_rc "EXIT cannot overwrite clean=1" 0
+
+    _bts_write "${tmp}/chain_TEST.sh" <<'EOF'
+suite_chain() {
+    trap '_bts_writeCounts' EXIT
+    bts_pass "kept"
+    exit 0
+}
+EOF
+    _bts_capture "$log" "${tmp}/chain_TEST.sh"
+    _bts_expect_rc "chained exit is a crash" 1
+    body="$(cat "$log" 2>/dev/null || true)"
+    if [[ "$body" == failed=1\ passed=1\ * && "$body" == *"CRASH rc=0"* ]]; then
+        bts_pass "chained exit keeps the pass"
+    else
+        bts_fail "chain log=$(printf '%q' "$body")"
+    fi
+
+    _bts_write "${tmp}/raw_TEST.sh" <<'EOF'
+suite_raw() {
+    bts_pass "dropped"
+    trap true EXIT
+    exit 0
+}
+EOF
+    _bts_capture "$log" "${tmp}/raw_TEST.sh"
+    _bts_expect_rc "raw exit is a crash" 1
+    body="$(cat "$log" 2>/dev/null || true)"
+    if [[ "$body" == failed=1\ passed=0\ * && "$body" == *"CRASH rc=0"* ]]; then
+        bts_pass "raw exit drops the pass"
+    else
+        bts_fail "raw log=$(printf '%q' "$body")"
+    fi
+
+    _bts_write "${tmp}/badwrite_TEST.sh" <<'EOF'
+suite_badwrite() {
+    bts_pass "ok"
+    rm -f "${bts_config[counts_file]}"
+    mkdir "${bts_config[counts_file]}"
+}
+EOF
+    _bts_capture "$log" "${tmp}/badwrite_TEST.sh"
+    _bts_expect_rc "failed counts write is a crash" 1
+    body="$(cat "$log" 2>/dev/null || true)"
+    if [[ "$body" == *"CRASH rc="* && "$body" != *"All tests passed"* ]]; then
+        bts_pass "failed counts write is not a pass"
+    else
+        bts_fail "badwrite log=$(printf '%q' "$body")"
+    fi
+
+    _bts_write "${tmp}/blankexit_TEST.sh" <<'EOF'
+suite_blankexit() {
+    trap 'printf "\n"' EXIT
+    exit 1
+}
+EOF
+    _bts_capture "$log" "${tmp}/blankexit_TEST.sh"
+    _bts_expect_rc "blank EXIT line is a crash" 1
+    if grep -q '^CRASH rc=' "$log" && grep -qx '  ' "$log"; then
+        bts_pass "blank EXIT line is kept in the crash record"
+    else
+        bts_fail "blankexit log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+    fi
+
+    rm -rf "$tmp"
+}
+
+suite_run_order() {
+    local tmp log
+    tmp="$(mktemp -d)"
+    log="${tmp}/fail.log"
+    _bts_write "${tmp}/order_TEST.sh" <<EOF
+suite_z() { printf z >> "${tmp}/order"; bts_pass z; }
+suite_a() { printf a >> "${tmp}/order"; bts_pass a; }
+EOF
+    _bts_capture "$log" "${tmp}/order_TEST.sh"
+    _bts_expect_rc "sorted suites pass" 0
+    if [[ "$(cat "${tmp}/order")" == "az" ]]; then
+        bts_pass "suite_z then suite_a runs as a then z"
+    else
+        bts_fail "order=$(printf '%q' "$(cat "${tmp}/order" 2>/dev/null || true)")"
+    fi
+    rm -rf "$tmp"
+}
+
+suite_run_find_fail() {
+    local tmp log real_find root_rc id_got
+    tmp="$(mktemp -d)"
+    log="${tmp}/fail.log"
+    real_find="$(command -v find)"
+    mkdir -p "${tmp}/bin"
+    cat >"${tmp}/bin/find" <<EOF
+#!/usr/bin/env bash
+printf '%s\\n' "\$*" >> "${tmp}/find.args"
+exec "${real_find}" "\$@"
+EOF
+    chmod +x "${tmp}/bin/find"
+
+    PATH="${tmp}/bin:${PATH}" _bts_capture "$log" "${tmp}/missing-start"
+    _bts_expect_rc "missing start path fails discovery" 2
+    if [[ -s "${tmp}/find.args" ]]; then
+        bts_pass "missing start path runs find"
+    else
+        bts_fail "find was not executed"
+    fi
+
+    rm -f "${tmp}/find.args" "${tmp}/euid"
+    root_rc=0
+    PATH="${tmp}/bin:${PATH}" _bts_run_as_root bash -c "id -u > '${tmp}/euid'; exec '${_BTS_RUN}' --log '${log}' '${tmp}/missing-root'" >"${tmp}/root.out" 2>"${tmp}/root.err" || root_rc=$?
+    id_got="$(cat "${tmp}/euid" 2>/dev/null || true)"
+    if [[ "$id_got" == 0 && "$root_rc" -ne 0 && -s "${tmp}/find.args" ]]; then
+        bts_pass "root discovery fails on a missing start path"
+    else
+        bts_fail "root proof rc=${root_rc} euid=$(printf '%q' "$id_got") args=$(printf '%q' "$(cat "${tmp}/find.args" 2>/dev/null || true)")"
     fi
 
     rm -rf "$tmp"

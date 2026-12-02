@@ -2,7 +2,7 @@
 
 BashProbe runs Bash `*_TEST.sh` files one process at a time. A pass prints `OK`. A failure prints `FAIL <n> <log>` and leaves the reasons in that log. Leftover stdout or stderr from a test file is a failure. The terminal is restored after each file.
 
-The commands are `main.sh` and, once sourced, `bts`, `bts_pass`, `bts_fail`, `bts_section`, `assert_contains`, and `assert_not_contains`.
+The commands are `src/main.sh` and, once sourced, `bts`, `bts_pass`, `bts_fail`, `bts_section`, `assert_contains`, and `assert_not_contains`.
 
 ## Requirements
 
@@ -12,18 +12,18 @@ No package manager is required to run a suite. Development installs are in [CONT
 
 ## Install
 
-Clone the repository and call `main.sh`. There is no install step.
+Clone the repository and call `src/main.sh`. There is no install step.
 
 ```bash
-bash main.sh path/to/feature_TEST.sh
+bash src/main.sh path/to/feature_TEST.sh
 bash dev/selftest.sh
 ```
 
 ## Test file
 
-A test file is named `*_TEST.sh`. It defines one or more `suite_<name>` functions. The runner sources the file and calls each new `suite_*` function in `declare -F` order. On Bash 5.2 and 5.3 that order is alphabetical, not the order in the file: `suite_z` written above `suite_a` runs second. That order is the contract. `setup_TEST.sh` is not collected when you pass a directory, and it is not sourced for you.
+A test file is named `*_TEST.sh`. It defines one or more `suite_<name>` functions. The runner sources the file and calls each new `suite_*` function in `LC_ALL=C` order. `suite_z` written above `suite_a` runs second. `setup_TEST.sh` is not collected when you pass a directory, and it is not sourced for you. If `find` cannot search a directory, discovery fails.
 
-Record with `bts_pass` and `bts_fail`. Anything else the file prints is a leak and fails the run.
+Record with `bts_pass` and `bts_fail`. Any other byte on stdout or stderr is a leak, including a blank line, a trailing newline, and text shaped like a runner line. Runner status goes to a report file, not to the test's stdout or stderr.
 
 ```bash
 suite_lookup() {
@@ -61,13 +61,13 @@ Use a real feature's own capture rules. BashProbe does not supply setup, teardow
 
 BashProbe keeps the test in Bash, isolates a whole file in one process, treats unexpected output as a failure, restores the terminal, and stays quiet when everything passed. Bats speaks TAP, isolates individual tests, and provides `run`, setup, teardown, and a large set of helpers and extensions.
 
-This repository uses Bats only in `test/contract.bats`, to watch BashProbe from the outside. A project that runs BashProbe does not install Bats.
+This repository uses Bats only in `tests/contract.bats`, to watch BashProbe from the outside. A project that runs BashProbe does not install Bats.
 
 ## Limits
 
 - There is no per-file timeout. `dev/contract.sh` stops at 60 seconds. A native run can still hang. A deadline inside the runner is later work.
-- Suite order is alphabetical on the verified Bash versions, as described above. It is not source order.
-- `exit 0` before the runner marks the file finished is `CRASH`. Passes already counted are kept. Later suites in that file do not run.
+- Suite order is `LC_ALL=C`. It is not source order.
+- `exit` before the runner marks the file finished is `CRASH`. Passes already counted are kept when the EXIT trap still writes the counts. A trap that does not write them drops those passes. A normal return records success even if the file replaced EXIT, and that trap does not get to overwrite the record. Later suites in that file do not run after `exit`.
 - A counts field that is not an unsigned integer is `CRASH`. It is not used in arithmetic.
 - `SIGKILL` of a file is recorded as `CRASH` with status 137. The shell may also print `Killed` on stderr.
 

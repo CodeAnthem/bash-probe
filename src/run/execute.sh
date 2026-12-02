@@ -38,8 +38,14 @@ _bts_executeFile() {
         return 0
     fi
 
-    local suite_rc=0
-    for fn in "${suites[@]}"; do
+    local suite_rc=0 sorted_name
+    local -a ordered=()
+    while IFS= read -r sorted_name || [[ -n "$sorted_name" ]]; do
+        [[ -n "$sorted_name" ]] || continue
+        ordered+=("$sorted_name")
+    done < <(printf '%s\n' "${suites[@]}" | LC_ALL=C sort)
+
+    for fn in "${ordered[@]}"; do
         bts_config["suite"]="${fn#suite_}"
         bts_section "Suite: ${bts_config[suite]}"
         set +e

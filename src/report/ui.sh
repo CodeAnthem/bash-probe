@@ -26,7 +26,7 @@ _bts_ui_init() {
 }
 
 _bts_print() {
-    printf '%s\n' "${1:-}" >&2
+    _bts_emit "${1:-}"
 }
 
 bts_section() {
@@ -39,11 +39,11 @@ bts_section() {
 }
 
 _bts_case_ok() {
-    printf '  [%s] %s\n' "${bts_config[ok]}" "$1" >&2
+    _bts_emit "  [${bts_config[ok]}] $1"
 }
 
 _bts_case_fail() {
-    printf '  [%s] %s\n' "${bts_config[fail]}" "$1" >&2
+    _bts_emit "  [${bts_config[fail]}] $1"
 }
 
 _bts_summary() {

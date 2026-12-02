@@ -28,12 +28,26 @@ _bts_runCleanup() {
     fi
 }
 
+_bts_countsAreSuccess() {
+    local dest="$1" line clean=""
+    [[ -f "$dest" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == clean=* ]] && clean="${line#clean=}"
+    done <"$dest"
+    [[ "$clean" == 1 ]]
+}
+
 _bts_writeCounts() {
-    [[ -n "${bts_config[counts_file]:-}" ]] || return 0
+    local dest="${bts_config[counts_file]:-}"
+    [[ -n "$dest" ]] || return 0
+    # A completed success record stays. The EXIT trap must not replace it.
+    if _bts_countsAreSuccess "$dest"; then
+        return 0
+    fi
     printf 'passed=%s\nfailed=%s\nclean=%s\n' \
         "${bts_config[passed]:-0}" \
         "${bts_config[failed]:-0}" \
-        "${bts_config[clean]:-0}" >"${bts_config[counts_file]}"
+        "${bts_config[clean]:-0}" >"$dest"
 }
 
 _bts_writeFailLog() {
@@ -46,18 +60,6 @@ _bts_writeFailLog() {
         printf 'failed=%s passed=%s files=%s\n' "$failed" "$passed" "$nfiles"
         cat "$body"
     } >"$log"
-}
-
-# Suite-owned capture lines (after ANSI strip). Everything else is a leak.
-_bts_childLineIsOurs() {
-    local s="$1"
-    [[ -z "${s//[$' \t\r']/}" ]] && return 0
-    [[ "$s" == '  +='* ]] && return 0
-    [[ "$s" == '  |  '* ]] && return 0
-    case "$s" in
-        '  [OK] '* | '  [FAIL] '* | '  [DEBUG] '*) return 0 ;;
-    esac
-    return 1
 }
 
 _bts_readCounts() {
@@ -83,34 +85,30 @@ _bts_readCounts() {
     return 0
 }
 
-_bts_replayChildOut() {
+# Any captured byte is a leak. Do not strip and do not match runner-shaped text.
+_bts_recordLeak() {
     local out="$1" body="$2" file="$3"
-    local extglob_was=0 line plain leak_hdr=0
-
-    shopt -q extglob && extglob_was=1
-    shopt -s extglob
-
+    local line
+    [[ -s "$out" ]] || return 0
+    {
+        printf '\nFILE %s\nLEAK\n' "$file"
+        cat "$out"
+    } >>"$body"
     while IFS= read -r line || [[ -n "$line" ]]; do
-        plain="${line//$'\033['+([0-9;])m/}"
-        if _bts_childLineIsOurs "$plain"; then
-            if [[ "${bts_config[format]}" == 1 ]] \
-                || { [[ "${bts_config[debug]}" == 1 && "$plain" == '  [DEBUG] '* ]]; }; then
-                printf '%s\n' "$line" >&2
-            fi
-            continue
-        fi
-        if ((leak_hdr == 0)); then
-            printf '\nFILE %s\nLEAK\n' "$file" >>"$body"
-            leak_hdr=1
-        fi
-        printf '%s\n' "$line" >>"$body"
         bts_config[failed]=$((bts_config[failed] + 1))
         if [[ "${bts_config[format]}" == 1 ]]; then
-            _bts_case_fail "leaked: ${plain}"
+            _bts_case_fail "leaked: ${line}"
         fi
     done <"$out"
+}
 
-    ((extglob_was)) || shopt -u extglob
+_bts_renderReport() {
+    local report="$1" line
+    [[ -s "$report" ]] || return 0
+    [[ "${bts_config[format]}" == 1 || "${bts_config[debug]}" == 1 ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        printf '%s\n' "$line" >&2
+    done <"$report"
 }
 
 # Unsigned integers only. Anything else must not reach $(( )).
@@ -120,13 +118,15 @@ _bts_decimal() {
 
 _bts_isolateFile() {
     local file="$1" body="$2" work="$3"
-    local counts out rc=0 child_passed=0 child_failed=0 child_clean=0
+    local counts out report rc=0 child_passed=0 child_failed=0 child_clean=0
     local counts_ok=0
 
     counts="${work}/counts"
     out="${work}/out"
+    report="${work}/report"
     rm -f "$counts"
     : >"$out"
+    : >"$report"
 
     rc=0
     BTS_FORMAT="${bts_config[format]}" \
@@ -135,10 +135,12 @@ _bts_isolateFile() {
         BTS_CURRENT_FILE="$file" \
         BTS_COUNTS_FILE="$counts" \
         BTS_COLOR="${bts_config[color]}" \
+        BTS_REPORT_FILE="$report" \
         BTS_CHILD_FILE="$file" \
-        bash "${bts_config[dir]}/main.sh" >"$out" 2>&1 || rc=$?
+        bash "${bts_config[dir]}/src/main.sh" >"$out" 2>&1 || rc=$?
 
     _bts_ttyRestore
+    _bts_renderReport "$report"
 
     if [[ -f "$counts" ]] \
         && _bts_readCounts "$counts" child_passed child_failed child_clean \
@@ -169,5 +171,5 @@ _bts_isolateFile() {
         return 0
     fi
 
-    _bts_replayChildOut "$out" "$body" "$file"
+    _bts_recordLeak "$out" "$body" "$file"
 }

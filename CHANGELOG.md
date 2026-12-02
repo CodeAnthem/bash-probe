@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Runtime files live under `src/`. The entry is `bash src/main.sh`.
+- A leak is any captured stdout or stderr byte, including a blank line, a trailing newline, and text shaped like a runner line.
+- Discovery fails when `find` fails. Suite names run in `LC_ALL=C` order.
+- A normal return records success even if the file replaced EXIT, and that trap cannot overwrite the record.
+
 ## 0.2.0
 
 First published release. The runner comes from ThunderCast `bashTestSuite` 0.1.1.

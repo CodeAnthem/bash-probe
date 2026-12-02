@@ -4,7 +4,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
     ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
-    RUN="${ROOT}/main.sh"
+    RUN="${ROOT}/src/main.sh"
     FIX="${BATS_TEST_TMPDIR}/work"
     mkdir -p "$FIX"
     REAL_BASH="$(command -v bash)"
@@ -128,14 +128,13 @@ EOF
     [ "$stderr" = "OK" ]
 }
 
-@test "suite order follows declare -F, which sorts on bash 5.2 and 5.3" {
+@test "suite order is LC_ALL=C, so suite_z before suite_a runs as a then z" {
     _write "${FIX}/order_TEST.sh" <<EOF
 suite_z() { printf z >> "${FIX}/order"; bts_pass z; }
 suite_a() { printf a >> "${FIX}/order"; bts_pass a; }
 EOF
     run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/order_TEST.sh"
     [ "$status" -eq 0 ]
-    # Contract: declare -F order. On Bash 5.2 and 5.3 that is alphabetical, not source order "za".
     [ "$(cat "${FIX}/order")" = "az" ]
 }
 
@@ -226,6 +225,92 @@ EOF
     [ "$(cat "${FIX}/mark")" = "child" ]
 }
 
+@test "a normal return keeps clean=1 when EXIT would write clean=0" {
+    _write "${FIX}/keep_TEST.sh" <<'EOF'
+suite_keep() {
+    bts_pass "ok"
+    trap 'printf "passed=0\nfailed=0\nclean=0\n" > "${bts_config[counts_file]}"' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/keep_TEST.sh"
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "OK" ]
+    [ -z "$output" ]
+}
+
+@test "a normal return still passes when EXIT was replaced" {
+    _write "${FIX}/replaced_TEST.sh" <<'EOF'
+suite_replaced() {
+    trap 'printf replaced\n' EXIT
+    bts_pass "ok"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/replaced_TEST.sh"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [[ "$output" != *replaced* ]]
+}
+
+@test "an exit that chains the counts writer is a CRASH and keeps the pass" {
+    _write "${FIX}/chain_TEST.sh" <<'EOF'
+suite_chain() {
+    trap '_bts_writeCounts' EXIT
+    bts_pass "kept"
+    exit 0
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/chain_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == failed=1\ passed=1\ * ]]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc=0"* ]]
+}
+
+@test "an exit that does not write counts is a CRASH and drops the pass" {
+    _write "${FIX}/raw_TEST.sh" <<'EOF'
+suite_raw() {
+    bts_pass "dropped"
+    trap true EXIT
+    exit 0
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/raw_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == failed=1\ passed=0\ * ]]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc=0"* ]]
+}
+
+@test "a failed counts write is a CRASH" {
+    _write "${FIX}/badwrite_TEST.sh" <<'EOF'
+suite_badwrite() {
+    bts_pass "ok"
+    rm -f "${bts_config[counts_file]}"
+    mkdir "${bts_config[counts_file]}"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/badwrite_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc="* ]]
+}
+
+@test "a blank line from the EXIT handler is kept with the CRASH" {
+    _write "${FIX}/blankexit_TEST.sh" <<'EOF'
+suite_blankexit() {
+    trap 'printf "\n"' EXIT
+    exit 1
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/blankexit_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc="* ]]
+    grep -qx '  ' "${FIX}/fail.log"
+}
+
+@test "find failure on a missing start path fails discovery" {
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/no-such-start"
+    [ "$status" -ne 0 ]
+    [ ! -f "${FIX}/fail.log" ]
+}
+
 @test "terminal settings are restored on a real PTY" {
     _write "${FIX}/tty_TEST.sh" <<'EOF'
 suite_tty() {
@@ -233,7 +318,7 @@ suite_tty() {
     bts_pass "changed echo"
 }
 EOF
-    run --separate-stderr python3 "${ROOT}/test/pty_restore.py" "$RUN" "${FIX}/tty_TEST.sh"
+    run --separate-stderr python3 "${ROOT}/tests/pty_restore.py" "$RUN" "${FIX}/tty_TEST.sh"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }

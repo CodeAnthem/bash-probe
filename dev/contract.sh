@@ -11,7 +11,7 @@ log="$(mktemp)"
 deadline="${BASHPROBE_CONTRACT_DEADLINE:-60}"
 rc=0
 timeout --signal=TERM --kill-after=5 "$deadline" \
-    "$BATS_BIN" --timing "${ROOT}/test/contract.bats" >"$log" 2>&1 || rc=$?
+    "$BATS_BIN" --timing "${ROOT}/tests/contract.bats" >"$log" 2>&1 || rc=$?
 
 if ((rc == 0)); then
     rm -f "$log"
