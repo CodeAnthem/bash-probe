@@ -32,14 +32,21 @@ jobs:
         with:
           ref: ${{ inputs.sha }}
       - name: version matches the tree
+        env:
+          SHA: ${{ inputs.sha }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ inputs.sha }}"
-          test "$(tr -d '[:space:]' < VERSION)" = "${{ inputs.version }}"
-          grep -q "^## ${{ inputs.version }}$" CHANGELOG.md
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git fetch origin main
+          git merge-base --is-ancestor "$SHA" origin/main
+          test "$(tr -d '[:space:]' < VERSION)" = "$VERSION"
+          grep -Fx "## $VERSION" CHANGELOG.md
           git fetch --tags origin
-          if git rev-parse "v${{ inputs.version }}" >/dev/null 2>&1; then
-            echo "tag v${{ inputs.version }} already exists" >&2
+          if git rev-parse "v${VERSION}" >/dev/null 2>&1; then
+            echo "tag v${VERSION} already exists" >&2
             exit 1
           fi
       - name: build pinned bash
@@ -67,9 +74,17 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$SHA"
+          git fetch origin main
+          git merge-base --is-ancestor "$SHA" origin/main
           test "$(tr -d '[:space:]' < VERSION)" = "$VERSION"
           git tag "v${VERSION}" "$SHA"
-          git push origin "v${VERSION}"
+          git push origin "refs/tags/v${VERSION}"
+          git fetch origin "refs/tags/v${VERSION}"
+          test "$(git rev-parse "v${VERSION}^{}")" = "$SHA"
+          gh release create "v${VERSION}" --target "$SHA" --title "v${VERSION}" --notes "BashProbe ${VERSION}"
+          test "$(gh release view "v${VERSION}" --json tagName --jq .tagName)" = "v${VERSION}"
