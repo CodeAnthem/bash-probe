@@ -607,5 +607,52 @@ EOF
         bts_fail "initw err=$(printf '%q' "$_API_ERR") log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
     fi
 
+    _api_write "${tmp}/post_TEST.sh" <<EOF
+make_int() { declare -gi out; printf '1+2'; }
+make_ref() { declare -gn slot=other; printf 'captured'; }
+suite_post() {
+    out=KEEP
+    err=KEEP
+    rc=KEEP
+    assert_capture out err rc -- make_int
+    printf '%s\n' "\$out" "\$err" "\$rc" > "${tmp}/int-oracle"
+    slot=KEEP
+    other=OLD
+    err=KEEP
+    rc=KEEP
+    assert_capture slot err rc -- make_ref
+    printf '%s\n' "\$other" "\$err" "\$rc" > "${tmp}/ref-oracle"
+}
+EOF
+    _api_capture "$log" "${tmp}/post_TEST.sh"
+    _api_eq_rc "a destination changed by the command fails the file" 1
+    if [[ "$(cat "${tmp}/int-oracle")" == $'KEEP\nKEEP\nKEEP' && "$(cat "${tmp}/ref-oracle")" == $'OLD\nKEEP\nKEEP' && "$(grep -c 'after the command' "$log")" == 2 && "$(cat "$log")" != *"CRASH rc="* ]]; then
+        bts_pass "integer and nameref changes are not published"
+    else
+        bts_fail "post int=$(printf '%q' "$(cat "${tmp}/int-oracle" 2>/dev/null || true)") ref=$(printf '%q' "$(cat "${tmp}/ref-oracle" 2>/dev/null || true)")"
+    fi
+
+    _api_write "${tmp}/acct_TEST.sh" <<'EOF'
+suite_acct() { bts_config[failed]=9223372036854775807; printf x; }
+EOF
+    _api_write "${tmp}/ok2_TEST.sh" <<'EOF'
+suite_ok2() { bts_pass ok; }
+EOF
+    _api_write "${tmp}/twice.sh" <<EOF
+source "${_API_RUN}"
+_rc=0
+bts --log "${tmp}/log1" "${tmp}/acct_TEST.sh" >"${tmp}/out1" 2>"${tmp}/err1" || _rc=\$?
+printf '%s\n' "\$_rc" > "${tmp}/rc1"
+_rc=0
+bts --log "${tmp}/log2" "${tmp}/ok2_TEST.sh" >"${tmp}/out2" 2>"${tmp}/err2" || _rc=\$?
+printf '%s\n' "\$_rc" > "${tmp}/rc2"
+EOF
+    bash "${tmp}/twice.sh"
+    if [[ "$(cat "${tmp}/rc1")" == 1 && "$(cat "${tmp}/rc2")" == 0 && "$(cat "${tmp}/err2")" == OK && ! -s "${tmp}/out2" && ! -e "${tmp}/log2" ]]; then
+        bts_pass "a later bts run does not keep the accounting failure"
+    else
+        bts_fail "twice rc1=$(cat "${tmp}/rc1" 2>/dev/null || true) rc2=$(cat "${tmp}/rc2" 2>/dev/null || true) err2=$(printf '%q' "$(cat "${tmp}/err2" 2>/dev/null || true)")"
+    fi
+
     rm -rf "$tmp"
 }

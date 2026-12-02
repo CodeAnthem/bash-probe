@@ -966,6 +966,57 @@ EOF
     grep -q 'CRASH rc=' "${FIX}/fail.log"
 }
 
+@test "a destination changed during the command is not published" {
+    _write "${FIX}/post_TEST.sh" <<EOF
+make_int() { declare -gi out; printf '1+2'; }
+make_ref() { declare -gn slot=other; printf 'captured'; }
+suite_post() {
+    out=KEEP
+    err=KEEP
+    rc=KEEP
+    assert_capture out err rc -- make_int
+    printf '%s\\n' "\$out" "\$err" "\$rc" > "${FIX}/int"
+    slot=KEEP
+    other=OLD
+    err=KEEP
+    rc=KEEP
+    assert_capture slot err rc -- make_ref
+    printf '%s\\n' "\$other" "\$err" "\$rc" > "${FIX}/ref"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/post_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ "$(cat "${FIX}/int")" = $'KEEP\nKEEP\nKEEP' ]
+    [ "$(cat "${FIX}/ref")" = $'OLD\nKEEP\nKEEP' ]
+    [ "$(grep -c 'after the command' "${FIX}/fail.log")" -eq 2 ]
+    ! grep -q 'CRASH rc=' "${FIX}/fail.log"
+}
+
+@test "a second bts run does not keep an accounting failure" {
+    _write "${FIX}/acct_TEST.sh" <<'EOF'
+suite_acct() { bts_config[failed]=9223372036854775807; printf x; }
+EOF
+    _write "${FIX}/ok2_TEST.sh" <<'EOF'
+suite_ok2() { bts_pass ok; }
+EOF
+    _write "${FIX}/twice.sh" <<EOF
+source "${RUN}"
+_rc=0
+bts --log "${FIX}/log1" "${FIX}/acct_TEST.sh" >"${FIX}/out1" 2>"${FIX}/err1" || _rc=\$?
+printf '%s\\n' "\$_rc" > "${FIX}/rc1"
+_rc=0
+bts --log "${FIX}/log2" "${FIX}/ok2_TEST.sh" >"${FIX}/out2" 2>"${FIX}/err2" || _rc=\$?
+printf '%s\\n' "\$_rc" > "${FIX}/rc2"
+EOF
+    run bash "${FIX}/twice.sh"
+    [ "$status" -eq 0 ]
+    [ "$(cat "${FIX}/rc1")" = 1 ]
+    [ "$(cat "${FIX}/rc2")" = 0 ]
+    [ "$(cat "${FIX}/err2")" = OK ]
+    [ ! -s "${FIX}/out2" ]
+    [ ! -e "${FIX}/log2" ]
+}
+
 @test "a file with no suite does not run teardown" {
     _write "${FIX}/none_TEST.sh" <<EOF
 bts_teardown() { printf t > "${FIX}/tore"; }

@@ -311,7 +311,7 @@ assert_capture() {
     local _bts_out_bytes="" _bts_err_bytes="" _bts_out_rc=0 _bts_err_rc=0
     local _bts_keep_out="" _bts_keep_err="" _bts_keep_rc=""
     local _bts_set_out=0 _bts_set_err=0 _bts_set_rc=0
-    local _bts_msg=""
+    local _bts_msg="" _bts_bad=""
     local -a _bts_argv=()
 
     _bts_capture_split "$@" || return 0
@@ -352,6 +352,22 @@ assert_capture() {
         set -e
     else
         set +e
+    fi
+
+    # The command runs in this shell, so a name that was a plain scalar
+    # may now be an integer, a nameref, an array, or readonly. Refuse
+    # before storing any of the three values. Leave the command's changes.
+    _bts_bad=""
+    if ! _bts_dest_ok "$_bts_out_name"; then
+        _bts_bad="$_bts_out_name"
+    elif ! _bts_dest_ok "$_bts_err_name"; then
+        _bts_bad="$_bts_err_name"
+    elif ! _bts_dest_ok "$_bts_rc_name"; then
+        _bts_bad="$_bts_rc_name"
+    fi
+    if [[ -n "$_bts_bad" ]]; then
+        bts_fail "assert_capture: refused variable name after the command $(printf '%q' "$_bts_bad") (status ${_bts_status})"
+        return 0
     fi
 
     _bts_read_stream "$_bts_out_path" _bts_out_bytes || _bts_out_rc=$?

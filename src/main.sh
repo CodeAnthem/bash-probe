@@ -141,6 +141,7 @@ bts() {
     bts_config[passed]=0
     bts_config[failed]=0
     bts_config[log_context]=
+    bts_config["accounting"]=""
     _bts_ttySave
     local prev_exit
     prev_exit="$(trap -p EXIT || true)"

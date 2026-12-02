@@ -6,6 +6,7 @@
 - Each `assert_rc` and `assert_capture` keeps its own arguments and capture files, so a nested call does not replace the outer label, status, or output. A destination must be a plain scalar. Readonly variables, arrays, namerefs, integers, case-changing variables, shell special parameters, and the runner's `_bts_*`, `BTS_*`, and `bts_config` names are refused before the command runs.
 - A capture passes only when both streams were read and assigned. A read or open error is a failure and does not assign. A NUL still fails without assigning.
 - Counters stop at 9223372036854775807. Overflow, a NUL in the counts file, or a failed counts write cannot finish as `OK`.
+- `assert_capture` checks the three destinations again after the command. If one is no longer a plain scalar, none of the captured values is stored. Each `bts` run starts with a clear accounting flag.
 - `assert_capture` keeps trailing newlines. A NUL in stdout or stderr fails the check and does not assign the variables. `assert_rc` and `assert_capture` run the command in this shell with errexit off, then restore the caller's errexit bit.
 - `bts_pass` inside an EXIT handler updates the counts file, as `bts_fail` already did. A counts file must be exactly three addable unsigned fields with `clean` of 0 or 1. A failed refresh is a crash.
 - Runtime files live under `src/`. The entry is `bash src/main.sh`.
