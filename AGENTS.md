@@ -2,6 +2,8 @@
 
 BashProbe runs native Bash `*_TEST.sh` files, one process per file. The public commands are `bts`, `bts_pass`, `bts_fail`, `bts_section`, `assert_eq`, `assert_ne`, `assert_rc`, `assert_contains`, `assert_not_contains`, `assert_capture`, and `bts_fixture`. A file may define `bts_setup` and `bts_teardown`. Teardown runs only after the suites return. Do not register it on EXIT.
 
+Do not assign `bts_config`, `_bts_*`, or `BTS_*` from a test. Those names are the runner, including the locals of the file frame and of each assertion. A capture or fixture destination is a plain scalar, not a special parameter, an array, a nameref, or a variable with an attribute other than export.
+
 - Read `README.md` before changing discovery, isolation, leak detection, the fail log, or terminal restore.
 - Do not weaken a check to make a suite pass. A failing fixture must fail.
 - Quiet success is `OK` on stderr and no stdout. Failure keeps the exit code and the fail log.

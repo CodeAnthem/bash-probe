@@ -15,15 +15,16 @@ _bts_sourceFile() {
 # The hook runs with errexit off. This does not use ||, so a hook that turns
 # errexit on and then fails still aborts the process. The caller's errexit
 # bit is restored when the hook returns. bts_teardown is not installed here.
+# _bts_hook_rc is the caller's local. A nested assertion has its own locals.
 _bts_invoke_hook() {
-    _bts_frame["caller_e"]=0
+    local _bts_caller_e=0
     case $- in
-        *e*) _bts_frame["caller_e"]=1 ;;
+        *e*) _bts_caller_e=1 ;;
     esac
     set +e
     "$1"
-    _bts_frame["hook_rc"]=$?
-    if [[ "${_bts_frame["caller_e"]}" == 1 ]]; then
+    _bts_hook_rc=$?
+    if [[ "$_bts_caller_e" == 1 ]]; then
         set -e
     else
         set +e
@@ -34,6 +35,7 @@ _bts_invoke_hook() {
 _bts_executeFile() {
     local _bts_exec_path="$1"
     local _bts_fn
+    local _bts_hook_rc=0 _bts_setup_rc=0
     local -A _bts_seen=()
     local -a _bts_suites=()
 
@@ -80,21 +82,21 @@ _bts_executeFile() {
 
     # Setup, suites, teardown. Teardown is a normal call after that sequence.
     # A failing setup skips the suites and still reaches teardown. exit does not.
-    _bts_frame["hook_rc"]=0
     if declare -F bts_setup >/dev/null; then
         bts_config["suite"]="setup"
         _bts_invoke_hook bts_setup
-        if [[ "${_bts_frame["hook_rc"]}" != 0 ]]; then
-            bts_fail "bts_setup returned ${_bts_frame["hook_rc"]}"
+        _bts_setup_rc="$_bts_hook_rc"
+        if [[ "$_bts_hook_rc" != 0 ]]; then
+            bts_fail "bts_setup returned ${_bts_hook_rc}"
         fi
     fi
 
-    if [[ "${_bts_frame["hook_rc"]}" == 0 ]]; then
+    if [[ "$_bts_setup_rc" == 0 ]]; then
         for _bts_fn in "${_bts_ordered[@]}"; do
             bts_config["suite"]="${_bts_fn#suite_}"
             bts_section "Suite: ${bts_config[suite]}"
             _bts_invoke_hook "$_bts_fn"
-            if [[ "${_bts_frame["hook_rc"]}" != 0 ]]; then
+            if [[ "$_bts_hook_rc" != 0 ]]; then
                 bts_fail "suite ${bts_config[suite]} returned non-zero"
             fi
         done
@@ -103,8 +105,8 @@ _bts_executeFile() {
     if declare -F bts_teardown >/dev/null; then
         bts_config["suite"]="teardown"
         _bts_invoke_hook bts_teardown
-        if [[ "${_bts_frame["hook_rc"]}" != 0 ]]; then
-            bts_fail "bts_teardown returned ${_bts_frame["hook_rc"]}"
+        if [[ "$_bts_hook_rc" != 0 ]]; then
+            bts_fail "bts_teardown returned ${_bts_hook_rc}"
         fi
     fi
     return 0

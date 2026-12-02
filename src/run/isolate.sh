@@ -57,9 +57,69 @@ _bts_add_u64() {
     printf '%s\n' "$sum"
 }
 
+# One more failure or pass. A wrapped counter is not stored.
+_bts_bump() {
+    local _bts_key="$1" _bts_next=""
+    _bts_next="$(_bts_add_u64 "${bts_config[$_bts_key]}" 1)" || return 1
+    bts_config["$_bts_key"]="$_bts_next"
+    return 0
+}
+
+# Overflow or a counts write that cannot be recorded. The child must not
+# exit 0. The parent keeps the flag so the final check cannot print OK.
+_bts_mark_accounting() {
+    bts_config["accounting"]=bad
+    if [[ -n ${bts_config[fail_log]:-} ]]; then
+        printf 'ACCOUNTING overflow\n' >>"${bts_config[fail_log]}" || bts_config["accounting"]=bad
+    fi
+    if [[ -n ${_bts_child_file:-} ]]; then
+        bts_config[clean]=0
+        _bts_invalidateCounts
+        exit 4
+    fi
+    return 0
+}
+
+_bts_counts_valid() {
+    [[ ${bts_config["accounting"]:-} == bad ]] && return 1
+    _bts_norm_u64 "${bts_config[passed]}" >/dev/null || return 1
+    _bts_norm_u64 "${bts_config[failed]}" >/dev/null || return 1
+    return 0
+}
+
+# Success is a trustworthy zero. A negative, a wrapped, or an unreadable
+# counter is not success.
+_bts_outcome_ok() {
+    local _bts_failed=""
+    _bts_counts_valid || return 1
+    _bts_failed="$(_bts_norm_u64 "${bts_config[failed]}")" || return 1
+    [[ "$_bts_failed" == 0 ]]
+}
+
+# A NUL is not text. read would delete it and might accept the remainder.
+# Return 0 only when the file is readable and contains no NUL. EOF from
+# read is status 1. Status 0 means a NUL was found.
+_bts_counts_text() {
+    local _bts_file="$1" _bts_fd="" _bts_rc=1 _bts_probe=""
+    [[ -f "$_bts_file" && -r "$_bts_file" ]] || return 1
+    if [[ ! -s "$_bts_file" ]]; then
+        return 0
+    fi
+    if ! { exec {_bts_fd}<"$_bts_file"; } 2>/dev/null; then
+        return 1
+    fi
+    IFS= read -r -d '' _bts_probe <&"$_bts_fd"
+    _bts_rc=$?
+    if ! { exec {_bts_fd}<&-; } 2>/dev/null; then
+        return 1
+    fi
+    [[ "$_bts_rc" -eq 1 ]]
+}
+
 _bts_countsAreSuccess() {
     local dest="$1" line val norm saw=0
     [[ -f "$dest" ]] || return 1
+    _bts_counts_text "$dest" || return 1
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ "$line" == clean=* ]] || continue
         val="${line#clean=}"
@@ -117,14 +177,28 @@ _bts_completionUnexpected() {
 
 _bts_writeFailLog() {
     local passed="$1" failed="$2" nfiles="$3" body="$4" log="$5"
-    if ((failed == 0)); then
-        rm -f "$log"
+    local _bts_keep=0
+    if [[ ${bts_config["accounting"]:-} == bad ]]; then
+        _bts_keep=1
+    fi
+    if ! _bts_norm_u64 "$passed" >/dev/null || ! _bts_norm_u64 "$failed" >/dev/null; then
+        _bts_keep=1
+    fi
+    if [[ "$failed" != 0 ]]; then
+        _bts_keep=1
+    fi
+    if ((_bts_keep == 0)); then
+        rm -f -- "$log" || return 1
         return 0
     fi
-    {
+    if ! {
         printf 'failed=%s passed=%s files=%s\n' "$failed" "$passed" "$nfiles"
-        cat "$body"
+        cat -- "$body"
     } >"$log"
+    then
+        return 1
+    fi
+    return 0
 }
 
 # Exactly three fields, once each, in any order. No extra lines.
@@ -140,6 +214,7 @@ _bts_readCounts() {
     _bts_failed=0
     _bts_clean=0
     [[ -f "$file" ]] || return 1
+    _bts_counts_text "$file" || return 1
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ "$line" == *=* ]] || return 1
         key="${line%%=*}"
@@ -180,13 +255,20 @@ _bts_recordLeak() {
     } >>"$body"
     while IFS= read -r line || [[ -n "$line" ]]; do
         counted=$((counted + 1))
-        bts_config[failed]=$((bts_config[failed] + 1))
+        if ! _bts_bump failed; then
+            printf 'ACCOUNTING overflow\n' >>"$body"
+            _bts_mark_accounting
+            break
+        fi
         if [[ "${bts_config[format]}" == 1 ]]; then
             _bts_case_fail "leaked: ${line}"
         fi
     done <"$out"
     if ((counted == 0)); then
-        bts_config[failed]=$((bts_config[failed] + 1))
+        if ! _bts_bump failed; then
+            printf 'ACCOUNTING overflow\n' >>"$body"
+            _bts_mark_accounting
+        fi
         if [[ "${bts_config[format]}" == 1 ]]; then
             _bts_case_fail "leaked: binary"
         fi
@@ -262,7 +344,10 @@ _bts_isolateFile() {
                 sed 's/^/  /' "$out"
             fi
         } >>"$body"
-        bts_config[failed]=$((bts_config[failed] + 1))
+        if ! _bts_bump failed; then
+            printf 'ACCOUNTING overflow\n' >>"$body"
+            _bts_mark_accounting
+        fi
         bts_debug "crash $file rc=$rc"
         return 0
     fi
@@ -275,7 +360,10 @@ _bts_isolateFile() {
                 sed 's/^/  /' "$out"
             fi
         } >>"$body"
-        bts_config[failed]=$((bts_config[failed] + 1))
+        if ! _bts_bump failed; then
+            printf 'ACCOUNTING overflow\n' >>"$body"
+            _bts_mark_accounting
+        fi
         bts_debug "crash $file rc=$rc"
     fi
 }

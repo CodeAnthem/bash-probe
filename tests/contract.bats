@@ -572,7 +572,7 @@ EOF
 mark() { printf x > "${FIX}/touched"; }
 suite_bad() {
     assert_capture o e r --
-    assert_capture bts_cap_out e2 r2 -- mark
+    assert_capture BTS_WORK e2 r2 -- mark
     assert_capture o o r3 -- mark
     assert_eq 1 1 extra more
     assert_rc no "lab" mark
@@ -743,6 +743,227 @@ EOF
         [[ "$stderr" != OK ]]
         grep -q 'CRASH rc=0' "${FIX}/fail.log"
     done
+}
+
+@test "a nested assert_rc keeps the outer failure" {
+    _write "${FIX}/nest_TEST.sh" <<EOF
+subject() {
+    assert_rc 1 "inner" false
+    return 1
+}
+cap_subject() {
+    local out="" err="" rc=""
+    assert_capture out err rc -- printf 'Z'
+    printf '%s:%s:%s' "\$out" "\$err" "\$rc"
+    return 9
+}
+suite_nest() {
+    assert_rc 0 "outer" subject
+    local out="" err="" rc=""
+    assert_capture out err rc -- cap_subject
+    printf '%s|%s|%s' "\$out" "\$err" "\$rc" > "${FIX}/oracle"
+}
+EOF
+    run --separate-stderr "$RUN" -f --log "${FIX}/fail.log" "${FIX}/nest_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ "$(grep -c '\[OK\] inner$' <<<"$stderr")" -eq 1 ]
+    [[ "$stderr" == *"outer expected status 0 got 1"* ]]
+    grep -q 'outer expected status 0 got 1' "${FIX}/fail.log"
+    ! grep -q 'inner expected' "${FIX}/fail.log"
+    [ "$(cat "${FIX}/oracle")" = 'Z::0||9' ]
+}
+
+@test "a nested assertion does not replace the hook status" {
+    _write "${FIX}/hook_TEST.sh" <<EOF
+bts_setup() {
+    assert_rc 0 "setup-inner" false
+    return 0
+}
+suite_a() { printf ran > "${FIX}/ran"; bts_pass suite; }
+bts_teardown() { assert_rc 0 "td-inner" true; return 0; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/hook_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ "$(cat "${FIX}/ran")" = ran ]
+    grep -q 'setup-inner expected status 0 got 1' "${FIX}/fail.log"
+    ! grep -q 'bts_setup returned' "${FIX}/fail.log"
+    ! grep -q 'bts_teardown returned' "${FIX}/fail.log"
+    ! grep -q 'CRASH rc=' "${FIX}/fail.log"
+}
+
+@test "a refused destination does not run the command" {
+    _write "${FIX}/dest_TEST.sh" <<EOF
+mark() { printf x > "${FIX}/ran"; }
+suite_dest() {
+    local -r out=KEEP
+    local err=KEEP rc=KEEP
+    assert_capture out err rc -- mark
+    local -i n=4
+    assert_capture n err rc -- mark
+    local -a arr=(keep)
+    assert_capture arr err rc -- mark
+    local -A map=([k]=keep)
+    assert_capture map err rc -- mark
+    local cell=KEEP
+    local -n ref=cell
+    assert_capture ref err rc -- mark
+    local -n left=right
+    local -n right=left
+    assert_capture left right rc -- mark
+    local -n one=cell
+    local -n two=cell
+    assert_capture one two rc -- mark
+    assert_capture IFS err rc -- mark
+    assert_capture UID err rc -- mark
+    assert_capture PWD err rc -- mark
+    assert_capture bts_config err rc -- mark
+    local -r dir=KEEP
+    bts_fixture dir
+    if [[ "\$out" == KEEP && "\$n" == 4 && "\${arr[0]}" == keep && "\${map[k]}" == keep && "\$cell" == KEEP && "\$dir" == KEEP && "\$PWD" == "$PWD" ]]; then
+        printf kept > "${FIX}/oracle"
+    fi
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/dest_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ ! -e "${FIX}/ran" ]
+    [ "$(cat "${FIX}/oracle")" = kept ]
+    grep -q 'refused variable name' "${FIX}/fail.log"
+}
+
+@test "an exported scalar is a capture destination" {
+    _write "${FIX}/export_TEST.sh" <<'EOF'
+suite_export() {
+    local out="" err="" rc=""
+    export out err rc
+    assert_capture out err rc -- printf 'ex'
+    if [[ "$out" == ex && -z "$err" && "$rc" == 0 ]]; then
+        bts_pass "exported"
+    else
+        bts_fail "export out=$(printf '%q' "$out")"
+    fi
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/export_TEST.sh"
+    [ "$status" -eq 0 ]
+    [ "$stderr" = OK ]
+}
+
+@test "a failed capture read does not assign" {
+    _write "${FIX}/noread_TEST.sh" <<EOF
+poison() { chmod a-r "\${BTS_WORK}"/cap.*; printf hi; }
+suite_noread() {
+    local out=KEEP err=KEEP rc=KEEP
+    assert_capture out err rc -- poison
+    printf '%s|%s|%s' "\$out" "\$err" "\$rc" > "${FIX}/oracle"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/noread_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ "$(cat "${FIX}/oracle")" = 'KEEP|KEEP|KEEP' ]
+    grep -q 'could not read the captured output' "${FIX}/fail.log"
+    ! grep -q 'CRASH rc=' "${FIX}/fail.log"
+}
+
+@test "capture storage is created before the command" {
+    _write "${FIX}/nowork_TEST.sh" <<EOF
+mark() { printf x > "${FIX}/ran"; }
+suite_nowork() {
+    chmod a-w "\$BTS_WORK"
+    assert_capture out err rc -- mark
+    chmod u+w "\$BTS_WORK"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/nowork_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ ! -e "${FIX}/ran" ]
+    grep -q 'could not create stdout capture' "${FIX}/fail.log"
+}
+
+@test "the maximum counter is kept and the next value is not a success" {
+    _write "${FIX}/max_TEST.sh" <<'EOF'
+suite_max() { bts_config[failed]=9223372036854775807; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/max_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == FAIL\ 9223372036854775807\ * ]]
+    grep -q '^failed=9223372036854775807 ' "${FIX}/fail.log"
+    ! grep -q 'CRASH rc=' "${FIX}/fail.log"
+
+    _write "${FIX}/max1_TEST.sh" <<'EOF'
+suite_max1() {
+    trap 'printf "passed=0\nfailed=9223372036854775808\nclean=1\n" > "${bts_config[counts_file]}"' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/max1_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" != OK ]]
+    grep -q 'CRASH rc=' "${FIX}/fail.log"
+}
+
+@test "overflow while counting a leak, a crash, or an assertion is not OK" {
+    _write "${FIX}/leakmax_TEST.sh" <<'EOF'
+suite_leakmax() { bts_config[failed]=9223372036854775807; printf x; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/leakmax_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" != OK ]]
+    grep -q 'LEAK' "${FIX}/fail.log"
+    grep -q 'ACCOUNTING overflow' "${FIX}/fail.log"
+
+    _write "${FIX}/a_max_TEST.sh" <<'EOF'
+suite_amax() { bts_config[failed]=9223372036854775807; }
+EOF
+    _write "${FIX}/b_die_TEST.sh" <<'EOF'
+suite_bdie() { exit 7; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/a_max_TEST.sh" "${FIX}/b_die_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" != OK ]]
+    grep -q 'CRASH rc=7' "${FIX}/fail.log"
+    grep -q 'ACCOUNTING overflow' "${FIX}/fail.log"
+
+    _write "${FIX}/pmax_TEST.sh" <<'EOF'
+suite_pmax() { bts_config[passed]=9223372036854775807; bts_pass one; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/pmax_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" != OK ]]
+    grep -q 'CRASH rc=' "${FIX}/fail.log"
+
+    _write "${FIX}/fmax_TEST.sh" <<'EOF'
+suite_fmax() { bts_config[failed]=9223372036854775807; bts_fail more; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/fmax_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" != OK ]]
+    grep -q 'CRASH rc=' "${FIX}/fail.log"
+}
+
+@test "a NUL in the counts file is not a success record" {
+    _write "${FIX}/nulc_TEST.sh" <<'EOF'
+suite_nulc() {
+    trap 'printf "passed=0\0\nfailed=0\nclean=1\n" > "${bts_config[counts_file]}"' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/nulc_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" != OK ]]
+    grep -q 'CRASH rc=' "${FIX}/fail.log"
+}
+
+@test "a failed initial counts write is not a success" {
+    _write "${FIX}/initw_TEST.sh" <<'EOF'
+suite_initw() {
+    rm -f "${bts_config[counts_file]}"
+    mkdir "${bts_config[counts_file]}"
+    bts_pass one
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/initw_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$stderr" != OK ]]
+    grep -q 'CRASH rc=' "${FIX}/fail.log"
 }
 
 @test "a file with no suite does not run teardown" {
