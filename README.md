@@ -1,36 +1,66 @@
 # BashProbe
 
+[![lines of code](https://raw.githubusercontent.com/CodeAnthem/bash-probe/images/loc.svg)](https://github.com/CodeAnthem/bash-probe)
+[![CI](https://github.com/CodeAnthem/bash-probe/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeAnthem/bash-probe/actions/workflows/ci.yml)
+[![latest release](https://img.shields.io/github/v/release/CodeAnthem/bash-probe)](https://github.com/CodeAnthem/bash-probe/releases/latest)
+[![Bash](https://img.shields.io/badge/Bash-shell-4EAA25?logo=gnu-bash&logoColor=white)](https://www.gnu.org/software/bash/)
+[![last commit](https://img.shields.io/github/last-commit/CodeAnthem/bash-probe)](https://github.com/CodeAnthem/bash-probe/commits/main)
+[![MIT](https://img.shields.io/github/license/CodeAnthem/bash-probe)](LICENSE)
+
 BashProbe runs Bash `*_TEST.sh` files one process at a time. A pass prints `OK`. A failure prints `FAIL <n> <log>` and leaves the reasons in that log. Leftover stdout or stderr from a test file is a failure. The terminal is restored after each file.
 
 The commands are `src/main.sh` and, once sourced, `bts`, `bts_pass`, `bts_fail`, `bts_section`, `assert_eq`, `assert_ne`, `assert_rc`, `assert_contains`, `assert_not_contains`, `assert_capture`, and `bts_fixture`. A file may also define `bts_setup` and `bts_teardown`.
 
-## Requirements
+## Compatibility
 
-Verified on Bash 5.2.37 and 5.3.0. Bash 4.3 remains the intended older floor and is not verified: the 4.3.30 sources from `ftp.gnu.org` did not build on this host.
+| Bash | Result |
+|------|--------|
+| 5.2.37 | Verified. Required check `check (5.2.37)` |
+| 5.3.0 | Verified. Required check `check (5.3.0)` |
+| 4.3 | Unverified. Still the intended older floor. The 4.3.30 sources were not built on this host. Not a required check |
+| 5.3.20 | Unverified. Not executed, and not a support claim |
+| older than 4.3 | Unsupported |
 
-No package manager is required to run a suite. Development installs are in [CONTRIBUTING.md](CONTRIBUTING.md).
+No package manager is required to run a suite. Nix is not required. Development installs are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+A run needs Bash, `find`, `sort`, `mktemp`, `mkdir`, `rm`, and `cat`. `stty` is used only to restore a controlling terminal.
 
 ## Install
 
 Clone the repository and call `src/main.sh`. There is no install step.
 
 ```bash
+git clone https://github.com/CodeAnthem/bash-probe.git
+cd bash-probe
 bash src/main.sh path/to/feature_TEST.sh
-bash dev/selftest.sh
 ```
+
+```bash
+feature_get() {
+    [[ "$1" == a ]] && printf '1\n'
+}
+
+suite_lookup() {
+    local got
+    got="$(feature_get a)"
+    assert_eq "$got" "1" "known key returns the value"
+}
+
+suite_temp() {
+    local dir
+    bts_fixture dir
+    printf 'ok\n' >"$dir/note"
+    assert_rc 0 "note exists" test -s "$dir/note"
+}
+```
+
+Save that as `lookup_TEST.sh` and run `bash src/main.sh lookup_TEST.sh`.
 
 ## Test file
 
 A test file is named `*_TEST.sh`. It defines one or more `suite_<name>` functions. The runner sources the file and calls each new `suite_*` function in `LC_ALL=C` order. `suite_z` written above `suite_a` runs second. `setup_TEST.sh` is not collected when you pass a directory, and it is not sourced for you. If `find` cannot search a directory, discovery fails.
 
 Record with `bts_pass` and `bts_fail`, or with one of the helpers. Any other byte on stdout or stderr is a leak, including a blank line, a trailing newline, and text shaped like a runner line. Runner status goes to a report file, not to the test's stdout or stderr. A joined condition stays one `if`: the helpers each record one result.
-
-```bash
-suite_lookup() {
-    got="$(feature_get a)"
-    assert_eq "$got" "1" "known key returns the value"
-}
-```
 
 | Call | Arguments | Effect |
 |------|-----------|--------|

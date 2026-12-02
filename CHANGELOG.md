@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 - `assert_eq`, `assert_ne`, `assert_rc`, `assert_capture`, and `bts_fixture` record one result and return. `bts_setup` and `bts_teardown` are optional file hooks. Teardown runs only after the suites return. It is not an EXIT trap.
 - Each `assert_rc` and `assert_capture` keeps its own arguments and capture files, so a nested call does not replace the outer label, status, or output. A destination must be a plain scalar. Readonly variables, arrays, namerefs, integers, case-changing variables, shell special parameters, and the runner's `_bts_*`, `BTS_*`, and `bts_config` names are refused before the command runs.
 - A capture passes only when both streams were read and assigned. A read or open error is a failure and does not assign. A NUL still fails without assigning.
