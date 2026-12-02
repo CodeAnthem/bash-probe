@@ -1,6 +1,6 @@
 # Contributing
 
-Verified interpreters: Bash 5.2.37 and 5.3.0. Bash 4.3 is still the intended floor and is not verified. Git, `curl`, `gpg`, `make`, and `sha256sum` are used by `bash dev/tools.sh`. CI builds Bash 5.2.37 and 5.3.0 from `dev/pins.sh` only after the maintainer signature and the SHA-256 both match, then runs the same checks on each. The 5.2.37 build adds `-Wno-error=implicit-function-declaration` because GCC 14 rejects an implicit `write` in that release's bundled termcap. It does not run Bash 4.3.
+Verified interpreters: Bash 5.2.37 and 5.3.0. Bash 4.3 is still the intended floor and is not verified. Git, `curl`, `gpg`, `make`, and `sha256sum` are used by `bash dev/tools.sh`. `bash dev/tools.sh bash-5.2.37` and `bash-5.3.0` delegate the build to `dev/compatibility/bash.sh`. CI builds those versions from `dev/compatibility/pins.sh` only after the maintainer signature and the SHA-256 both match, then runs the same checks on each. The 5.2.37 build adds `-Wno-error=implicit-function-declaration` because GCC 14 rejects an implicit `write` in that release's bundled termcap. It does not run Bash 4.3.
 
 ```bash
 bash dev/tools.sh

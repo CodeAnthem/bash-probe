@@ -4,7 +4,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
     ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
-    RUN="${ROOT}/main.sh"
+    RUN="${ROOT}/src/main.sh"
     FIX="${BATS_TEST_TMPDIR}/work"
     mkdir -p "$FIX"
     REAL_BASH="$(command -v bash)"
@@ -128,14 +128,13 @@ EOF
     [ "$stderr" = "OK" ]
 }
 
-@test "suite order follows declare -F, which sorts on bash 5.2 and 5.3" {
+@test "suite order is LC_ALL=C, so suite_z before suite_a runs as a then z" {
     _write "${FIX}/order_TEST.sh" <<EOF
 suite_z() { printf z >> "${FIX}/order"; bts_pass z; }
 suite_a() { printf a >> "${FIX}/order"; bts_pass a; }
 EOF
     run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/order_TEST.sh"
     [ "$status" -eq 0 ]
-    # Contract: declare -F order. On Bash 5.2 and 5.3 that is alphabetical, not source order "za".
     [ "$(cat "${FIX}/order")" = "az" ]
 }
 
@@ -226,6 +225,221 @@ EOF
     [ "$(cat "${FIX}/mark")" = "child" ]
 }
 
+@test "a silent EXIT handler runs after a normal return" {
+    _write "${FIX}/silent_TEST.sh" <<EOF
+suite_silent() {
+    trap 'printf side > "${FIX}/silent.side"' EXIT
+    bts_pass "ok"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/silent_TEST.sh"
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "OK" ]
+    [ "$(cat "${FIX}/silent.side")" = "side" ]
+}
+
+@test "output from a replaced EXIT handler is a leak and the handler still runs" {
+    _write "${FIX}/replaced_TEST.sh" <<EOF
+suite_replaced() {
+    trap 'printf side > "${FIX}/replaced.side"; printf replaced\n' EXIT
+    bts_pass "ok"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/replaced_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    grep -q '^LEAK$' "${FIX}/fail.log"
+    grep -q 'replaced' "${FIX}/fail.log"
+    [ "$(cat "${FIX}/replaced.side")" = "side" ]
+}
+
+@test "a chained counts writer does not overwrite clean=1" {
+    _write "${FIX}/keep_TEST.sh" <<EOF
+suite_keep() {
+    bts_pass "ok"
+    trap 'printf side > "${FIX}/keep.side"; bts_config[clean]=0; _bts_writeCounts' EXIT
+    bts_pass "ok"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/keep_TEST.sh"
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "OK" ]
+    [ "$(cat "${FIX}/keep.side")" = "side" ]
+}
+
+@test "an exit that chains the counts writer is a CRASH and keeps the pass" {
+    _write "${FIX}/chain_TEST.sh" <<'EOF'
+suite_chain() {
+    trap '_bts_writeCounts' EXIT
+    bts_pass "kept"
+    exit 0
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/chain_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == failed=1\ passed=1\ * ]]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc=0"* ]]
+}
+
+@test "an exit that does not write counts is a CRASH and drops the pass" {
+    _write "${FIX}/raw_TEST.sh" <<'EOF'
+suite_raw() {
+    bts_pass "dropped"
+    trap true EXIT
+    exit 0
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/raw_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == failed=1\ passed=0\ * ]]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc=0"* ]]
+}
+
+@test "a failed counts write is a CRASH and the EXIT handler still runs" {
+    _write "${FIX}/badwrite_TEST.sh" <<EOF
+suite_badwrite() {
+    bts_pass "ok"
+    rm -f "\${bts_config[counts_file]}"
+    mkdir "\${bts_config[counts_file]}"
+    trap 'printf side > "${FIX}/badwrite.side"' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/badwrite_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc="* ]]
+    [ "$(cat "${FIX}/badwrite.side")" = "side" ]
+}
+
+@test "a silent EXIT handler that exits 1 is a crash" {
+    _write "${FIX}/exit1_TEST.sh" <<'EOF'
+suite_exit1() {
+    bts_pass "ok"
+    trap 'exit 1' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/exit1_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^CRASH rc=1$' "${FIX}/fail.log"
+}
+
+@test "a silent EXIT handler that exits 7 is a crash" {
+    _write "${FIX}/exit7_TEST.sh" <<'EOF'
+suite_exit7() {
+    bts_pass "ok"
+    trap 'exit 7' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/exit7_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^CRASH rc=7$' "${FIX}/fail.log"
+}
+
+@test "a signal after successful accounting is a crash" {
+    _write "${FIX}/signal_TEST.sh" <<'EOF'
+suite_signal() {
+    bts_pass "ok"
+    trap 'kill -TERM $$' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/signal_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^CRASH rc=143$' "${FIX}/fail.log"
+}
+
+@test "bts_fail inside an EXIT handler is counted" {
+    _write "${FIX}/handlerfail_TEST.sh" <<'EOF'
+suite_handlerfail() {
+    bts_pass "before"
+    trap 'bts_fail "from handler"' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/handlerfail_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"FAIL from handler"* ]]
+    [[ "$(cat "${FIX}/fail.log")" != *"CRASH rc="* ]]
+}
+
+@test "bts_fail then exit 1 in an EXIT handler stays an assertion failure" {
+    _write "${FIX}/handlerexit_TEST.sh" <<'EOF'
+suite_handlerexit() {
+    bts_pass "before"
+    trap 'bts_fail "from handler"; exit 1' EXIT
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/handlerexit_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"FAIL from handler"* ]]
+    [[ "$(cat "${FIX}/fail.log")" != *"CRASH rc="* ]]
+}
+
+@test "a blank line from the EXIT handler is kept with the CRASH" {
+    _write "${FIX}/blankexit_TEST.sh" <<'EOF'
+suite_blankexit() {
+    trap 'printf "\n"' EXIT
+    exit 1
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/blankexit_TEST.sh"
+    [ "$status" -eq 1 ]
+    [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc="* ]]
+    grep -qx '  ' "${FIX}/fail.log"
+}
+
+@test "a NUL-only capture is a leak on stdout and stderr" {
+    _write "${FIX}/nul_out_TEST.sh" <<'EOF'
+suite_nul_out() { printf '\0'; bts_pass "still"; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/nul_out_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^LEAK$' "${FIX}/fail.log"
+    _write "${FIX}/nul_err_TEST.sh" <<'EOF'
+suite_nul_err() { printf '\0' >&2; bts_pass "still"; }
+EOF
+    run --separate-stderr "$RUN" -f --log "${FIX}/fail.log" "${FIX}/nul_err_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^LEAK$' "${FIX}/fail.log"
+    run --separate-stderr "$RUN" --debug --log "${FIX}/fail.log" "${FIX}/nul_out_TEST.sh"
+    [ "$status" -eq 1 ]
+}
+
+@test "a failed sort does not report success" {
+    mkdir -p "${FIX}/bin"
+    printf '#!/usr/bin/env bash\nexit 1\n' >"${FIX}/bin/sort"
+    chmod +x "${FIX}/bin/sort"
+    _write "${FIX}/ran_TEST.sh" <<EOF
+suite_ran() { printf ran > "${FIX}/ran"; bts_pass ran; }
+EOF
+    PATH="${FIX}/bin:${PATH}" run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/ran_TEST.sh"
+    [ "$status" -ne 0 ]
+    [ ! -f "${FIX}/ran" ]
+}
+
+@test "find failure after partial output does not run the listed file" {
+    mkdir -p "${FIX}/tree" "${FIX}/bin"
+    _write "${FIX}/tree/ok_TEST.sh" <<EOF
+suite_ok() { printf ran > "${FIX}/ran"; bts_pass ok; }
+EOF
+    real_find="$(command -v find)"
+    cat >"${FIX}/bin/find" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "${FIX}/tree" ]]; then
+    printf '%s\n' "${FIX}/tree/ok_TEST.sh"
+    exit 1
+fi
+exec ${real_find} "\$@"
+EOF
+    chmod +x "${FIX}/bin/find"
+    PATH="${FIX}/bin:${PATH}" run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/tree"
+    [ "$status" -ne 0 ]
+    [ ! -f "${FIX}/ran" ]
+}
+
+@test "find failure on a missing start path fails discovery" {
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/no-such-start"
+    [ "$status" -ne 0 ]
+    [ ! -f "${FIX}/fail.log" ]
+}
+
 @test "terminal settings are restored on a real PTY" {
     _write "${FIX}/tty_TEST.sh" <<'EOF'
 suite_tty() {
@@ -233,7 +447,7 @@ suite_tty() {
     bts_pass "changed echo"
 }
 EOF
-    run --separate-stderr python3 "${ROOT}/test/pty_restore.py" "$RUN" "${FIX}/tty_TEST.sh"
+    run --separate-stderr python3 "${ROOT}/tests/pty_restore.py" "$RUN" "${FIX}/tty_TEST.sh"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }

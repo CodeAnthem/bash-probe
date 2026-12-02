@@ -38,8 +38,28 @@ _bts_executeFile() {
         return 0
     fi
 
-    local suite_rc=0
-    for fn in "${suites[@]}"; do
+    local suite_rc=0 sorted_name listing sorted sort_rc=0
+    local -a ordered=()
+    listing="$(mktemp)"
+    sorted="$(mktemp)"
+    printf '%s\n' "${suites[@]}" >"$listing"
+    LC_ALL=C sort "$listing" >"$sorted" || sort_rc=$?
+    if ((sort_rc != 0)); then
+        rm -f "$listing" "$sorted"
+        bts_fail "suite sort failed"
+        return 1
+    fi
+    while IFS= read -r sorted_name || [[ -n "$sorted_name" ]]; do
+        [[ -n "$sorted_name" ]] || continue
+        ordered+=("$sorted_name")
+    done <"$sorted"
+    rm -f "$listing" "$sorted"
+    if ((${#ordered[@]} == 0)); then
+        bts_fail "suite sort produced no names"
+        return 1
+    fi
+
+    for fn in "${ordered[@]}"; do
         bts_config["suite"]="${fn#suite_}"
         bts_section "Suite: ${bts_config[suite]}"
         set +e

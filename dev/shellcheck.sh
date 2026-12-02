@@ -6,13 +6,16 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${ROOT}/dev/tools.sh"
 dev_tools_shellcheck
 
-mapfile -t scripts < <(
-    find "$ROOT" -type f -name '*.sh' \
-        ! -path '*/tests/*' \
-        ! -name '*_TEST.sh' \
-        ! -path '*/.cache/*' \
-        | sort
-)
+_sc_list="$(mktemp)"
+_sc_rc=0
+find "$ROOT" -type f -name '*.sh' ! -path '*/.cache/*' >"$_sc_list" || _sc_rc=$?
+if ((_sc_rc != 0)); then
+    rm -f "$_sc_list"
+    printf 'find failed\n' >&2
+    exit 1
+fi
+mapfile -t scripts < <(LC_ALL=C sort "$_sc_list")
+rm -f "$_sc_list"
 
 if ((${#scripts[@]} == 0)); then
     printf 'no scripts to lint\n' >&2

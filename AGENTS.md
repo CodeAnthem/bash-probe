@@ -5,7 +5,7 @@ BashProbe runs native Bash `*_TEST.sh` files, one process per file. The public c
 - Read `README.md` before changing discovery, isolation, leak detection, the fail log, or terminal restore.
 - Do not weaken a check to make a suite pass. A failing fixture must fail.
 - Quiet success is `OK` on stderr and no stdout. Failure keeps the exit code and the fail log.
-- Do not add a runtime dependency on Bats, ShellCheck, or Nix. Bats is only `test/contract.bats`.
+- Do not add a runtime dependency on Bats, ShellCheck, or Nix. Bats is only `tests/contract.bats`.
 - Run `bash dev/selftest.sh`, `bash dev/shellcheck.sh`, and `bash dev/contract.sh` before a change is done. Report a real failure. Do not claim Bash 4.3 until that interpreter has executed the suite.
 - ShellCheck warnings are fixed or commented at the site after reading the code. Do not add a global disable.
 - Update `CHANGELOG.md` when behaviour changes. Do not move an existing tag.

@@ -29,6 +29,11 @@ bts_pass() {
 bts_fail() {
     bts_config["failed"]=$((bts_config["failed"] + 1))
     _bts_appendFailLog "$1"
+    # Counts are already on disk once the file has returned. Refresh them
+    # so a failure inside the EXIT handler is not dropped.
+    if [[ "${bts_config[clean]:-0}" == 1 ]]; then
+        _bts_writeCounts || true
+    fi
     [[ "${bts_config[format]}" == 1 ]] || return 0
     _bts_case_fail "$1"
 }
