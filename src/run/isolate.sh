@@ -85,21 +85,29 @@ _bts_readCounts() {
     return 0
 }
 
-# Any captured byte is a leak. Do not strip and do not match runner-shaped text.
+# Any captured byte is a leak. read drops NUL, so a nonempty file with no
+# readable line is still one failure.
 _bts_recordLeak() {
     local out="$1" body="$2" file="$3"
-    local line
+    local line counted=0
     [[ -s "$out" ]] || return 0
     {
         printf '\nFILE %s\nLEAK\n' "$file"
         cat "$out"
     } >>"$body"
     while IFS= read -r line || [[ -n "$line" ]]; do
+        counted=$((counted + 1))
         bts_config[failed]=$((bts_config[failed] + 1))
         if [[ "${bts_config[format]}" == 1 ]]; then
             _bts_case_fail "leaked: ${line}"
         fi
     done <"$out"
+    if ((counted == 0)); then
+        bts_config[failed]=$((bts_config[failed] + 1))
+        if [[ "${bts_config[format]}" == 1 ]]; then
+            _bts_case_fail "leaked: binary"
+        fi
+    fi
 }
 
 _bts_renderReport() {

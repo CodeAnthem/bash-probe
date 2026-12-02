@@ -225,30 +225,46 @@ EOF
     [ "$(cat "${FIX}/mark")" = "child" ]
 }
 
-@test "a normal return keeps clean=1 when EXIT would write clean=0" {
-    _write "${FIX}/keep_TEST.sh" <<'EOF'
+@test "a silent EXIT handler runs after a normal return" {
+    _write "${FIX}/silent_TEST.sh" <<EOF
+suite_silent() {
+    trap 'printf side > "${FIX}/silent.side"' EXIT
+    bts_pass "ok"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/silent_TEST.sh"
+    [ "$status" -eq 0 ]
+    [ "$stderr" = "OK" ]
+    [ "$(cat "${FIX}/silent.side")" = "side" ]
+}
+
+@test "output from a replaced EXIT handler is a leak and the handler still runs" {
+    _write "${FIX}/replaced_TEST.sh" <<EOF
+suite_replaced() {
+    trap 'printf side > "${FIX}/replaced.side"; printf replaced\n' EXIT
+    bts_pass "ok"
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/replaced_TEST.sh"
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    grep -q '^LEAK$' "${FIX}/fail.log"
+    grep -q 'replaced' "${FIX}/fail.log"
+    [ "$(cat "${FIX}/replaced.side")" = "side" ]
+}
+
+@test "a chained counts writer does not overwrite clean=1" {
+    _write "${FIX}/keep_TEST.sh" <<EOF
 suite_keep() {
     bts_pass "ok"
-    trap 'printf "passed=0\nfailed=0\nclean=0\n" > "${bts_config[counts_file]}"' EXIT
+    trap 'printf side > "${FIX}/keep.side"; bts_config[clean]=0; _bts_writeCounts' EXIT
+    bts_pass "ok"
 }
 EOF
     run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/keep_TEST.sh"
     [ "$status" -eq 0 ]
     [ "$stderr" = "OK" ]
-    [ -z "$output" ]
-}
-
-@test "a normal return still passes when EXIT was replaced" {
-    _write "${FIX}/replaced_TEST.sh" <<'EOF'
-suite_replaced() {
-    trap 'printf replaced\n' EXIT
-    bts_pass "ok"
-}
-EOF
-    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/replaced_TEST.sh"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    [[ "$output" != *replaced* ]]
+    [ "$(cat "${FIX}/keep.side")" = "side" ]
 }
 
 @test "an exit that chains the counts writer is a CRASH and keeps the pass" {
@@ -279,17 +295,19 @@ EOF
     [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc=0"* ]]
 }
 
-@test "a failed counts write is a CRASH" {
-    _write "${FIX}/badwrite_TEST.sh" <<'EOF'
+@test "a failed counts write is a CRASH and the EXIT handler still runs" {
+    _write "${FIX}/badwrite_TEST.sh" <<EOF
 suite_badwrite() {
     bts_pass "ok"
-    rm -f "${bts_config[counts_file]}"
-    mkdir "${bts_config[counts_file]}"
+    rm -f "\${bts_config[counts_file]}"
+    mkdir "\${bts_config[counts_file]}"
+    trap 'printf side > "${FIX}/badwrite.side"' EXIT
 }
 EOF
     run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/badwrite_TEST.sh"
     [ "$status" -eq 1 ]
     [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc="* ]]
+    [ "$(cat "${FIX}/badwrite.side")" = "side" ]
 }
 
 @test "a blank line from the EXIT handler is kept with the CRASH" {
@@ -303,6 +321,55 @@ EOF
     [ "$status" -eq 1 ]
     [[ "$(cat "${FIX}/fail.log")" == *"CRASH rc="* ]]
     grep -qx '  ' "${FIX}/fail.log"
+}
+
+@test "a NUL-only capture is a leak on stdout and stderr" {
+    _write "${FIX}/nul_out_TEST.sh" <<'EOF'
+suite_nul_out() { printf '\0'; bts_pass "still"; }
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/nul_out_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^LEAK$' "${FIX}/fail.log"
+    _write "${FIX}/nul_err_TEST.sh" <<'EOF'
+suite_nul_err() { printf '\0' >&2; bts_pass "still"; }
+EOF
+    run --separate-stderr "$RUN" -f --log "${FIX}/fail.log" "${FIX}/nul_err_TEST.sh"
+    [ "$status" -eq 1 ]
+    grep -q '^LEAK$' "${FIX}/fail.log"
+    run --separate-stderr "$RUN" --debug --log "${FIX}/fail.log" "${FIX}/nul_out_TEST.sh"
+    [ "$status" -eq 1 ]
+}
+
+@test "a failed sort does not report success" {
+    mkdir -p "${FIX}/bin"
+    printf '#!/usr/bin/env bash\nexit 1\n' >"${FIX}/bin/sort"
+    chmod +x "${FIX}/bin/sort"
+    _write "${FIX}/ran_TEST.sh" <<EOF
+suite_ran() { printf ran > "${FIX}/ran"; bts_pass ran; }
+EOF
+    PATH="${FIX}/bin:${PATH}" run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/ran_TEST.sh"
+    [ "$status" -ne 0 ]
+    [ ! -f "${FIX}/ran" ]
+}
+
+@test "find failure after partial output does not run the listed file" {
+    mkdir -p "${FIX}/tree" "${FIX}/bin"
+    _write "${FIX}/tree/ok_TEST.sh" <<EOF
+suite_ok() { printf ran > "${FIX}/ran"; bts_pass ok; }
+EOF
+    real_find="$(command -v find)"
+    cat >"${FIX}/bin/find" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "${FIX}/tree" ]]; then
+    printf '%s\n' "${FIX}/tree/ok_TEST.sh"
+    exit 1
+fi
+exec ${real_find} "\$@"
+EOF
+    chmod +x "${FIX}/bin/find"
+    PATH="${FIX}/bin:${PATH}" run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/tree"
+    [ "$status" -ne 0 ]
+    [ ! -f "${FIX}/ran" ]
 }
 
 @test "find failure on a missing start path fails discovery" {

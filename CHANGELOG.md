@@ -5,7 +5,7 @@
 - Runtime files live under `src/`. The entry is `bash src/main.sh`.
 - A leak is any captured stdout or stderr byte, including a blank line, a trailing newline, and text shaped like a runner line.
 - Discovery fails when `find` fails. Suite names run in `LC_ALL=C` order.
-- A normal return records success even if the file replaced EXIT, and that trap cannot overwrite the record.
+- A normal return records success, then the file's EXIT handler still runs. The runner's counts writer does not replace that record. A nonempty capture is a leak even when it contains only a NUL. A failed suite sort fails the file.
 
 ## 0.2.0
 

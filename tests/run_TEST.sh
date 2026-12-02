@@ -506,14 +506,35 @@ EOF
         rm -f "$out" "$err"
     done
 
-    _bts_write "${tmp}/forged_TEST.sh" <<'EOF'
-suite_forged() { printf '  [OK] forged\n'; bts_pass "still"; }
+    _bts_write "${tmp}/forged_out_TEST.sh" <<'EOF'
+suite_forged_out() { printf '  [OK] forged\n'; bts_pass "still"; }
 EOF
-    _bts_write "${tmp}/blank_TEST.sh" <<'EOF'
-suite_blank() { printf '\n'; bts_pass "still"; }
+    _bts_write "${tmp}/forged_err_TEST.sh" <<'EOF'
+suite_forged_err() { printf '  [OK] forged\n' >&2; bts_pass "still"; }
 EOF
-    _bts_write "${tmp}/trail_TEST.sh" <<'EOF'
-suite_trail() { printf 'tail\n'; bts_pass "still"; }
+    _bts_write "${tmp}/blank_out_TEST.sh" <<'EOF'
+suite_blank_out() { printf '\n'; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/blank_err_TEST.sh" <<'EOF'
+suite_blank_err() { printf '\n' >&2; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/unterminated_out_TEST.sh" <<'EOF'
+suite_unterminated_out() { printf 'tail'; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/unterminated_err_TEST.sh" <<'EOF'
+suite_unterminated_err() { printf 'tail' >&2; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/nul_out_TEST.sh" <<'EOF'
+suite_nul_out() { printf '\0'; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/nul_err_TEST.sh" <<'EOF'
+suite_nul_err() { printf '\0' >&2; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/binary_out_TEST.sh" <<'EOF'
+suite_binary_out() { printf 'a\0b'; bts_pass "still"; }
+EOF
+    _bts_write "${tmp}/binary_err_TEST.sh" <<'EOF'
+suite_binary_err() { printf 'a\0b' >&2; bts_pass "still"; }
 EOF
     for mode in quiet format debug; do
         flags=()
@@ -521,7 +542,7 @@ EOF
             format) flags=(-f) ;;
             debug) flags=(--debug) ;;
         esac
-        for name in forged blank trail; do
+        for name in forged_out forged_err blank_out blank_err unterminated_out unterminated_err nul_out nul_err binary_out binary_err; do
             _bts_capture "$log" "${flags[@]}" "${tmp}/${name}_TEST.sh"
             if [[ "$_BTS_RC" -eq 1 ]]; then
                 bts_pass "${name} is a failure in ${mode}"
@@ -531,7 +552,7 @@ EOF
             if grep -q '^LEAK$' "$log"; then
                 bts_pass "${name} ${mode} is logged as LEAK"
             else
-                bts_fail "${name} ${mode} log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+                bts_fail "${name} ${mode} log missing LEAK"
             fi
         done
     done
@@ -544,24 +565,52 @@ suite_run_exit_account() {
     tmp="$(mktemp -d)"
     log="${tmp}/fail.log"
 
-    _bts_write "${tmp}/replaced_TEST.sh" <<'EOF'
+    _bts_write "${tmp}/silent_TEST.sh" <<EOF
+suite_silent() {
+    trap 'printf side > "${tmp}/silent.side"' EXIT
+    bts_pass "ok"
+}
+EOF
+    _bts_capture "$log" "${tmp}/silent_TEST.sh"
+    _bts_expect_rc "silent EXIT handler still passes" 0
+    if [[ "$(cat "${tmp}/silent.side" 2>/dev/null || true)" == "side" ]]; then
+        bts_pass "silent EXIT handler ran"
+    else
+        bts_fail "silent EXIT handler did not run"
+    fi
+
+    _bts_write "${tmp}/replaced_TEST.sh" <<EOF
 suite_replaced() {
-    trap 'printf replaced\n' EXIT
+    trap 'printf side > "${tmp}/replaced.side"; printf replaced\n' EXIT
     bts_pass "ok"
 }
 EOF
     _bts_capture "$log" "${tmp}/replaced_TEST.sh"
-    _bts_expect_rc "replaced EXIT still passes" 0
-    _bts_expect_empty "replaced EXIT prints nothing" "$_BTS_OUT"
+    _bts_expect_rc "EXIT handler output is a failure" 1
+    if grep -q '^LEAK$' "$log" && grep -q 'replaced' "$log"; then
+        bts_pass "EXIT handler output is a leak"
+    else
+        bts_fail "replaced leak log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+    fi
+    if [[ "$(cat "${tmp}/replaced.side" 2>/dev/null || true)" == "side" ]]; then
+        bts_pass "printing EXIT handler still ran"
+    else
+        bts_fail "printing EXIT handler did not run"
+    fi
 
-    _bts_write "${tmp}/keep_TEST.sh" <<'EOF'
+    _bts_write "${tmp}/keep_TEST.sh" <<EOF
 suite_keep() {
     bts_pass "ok"
-    trap 'printf "passed=0\nfailed=0\nclean=0\n" > "${bts_config[counts_file]}"' EXIT
+    trap 'printf side > "${tmp}/keep.side"; bts_config[clean]=0; _bts_writeCounts' EXIT
 }
 EOF
     _bts_capture "$log" "${tmp}/keep_TEST.sh"
-    _bts_expect_rc "EXIT cannot overwrite clean=1" 0
+    _bts_expect_rc "chained counts writer keeps clean=1" 0
+    if [[ "$(cat "${tmp}/keep.side" 2>/dev/null || true)" == "side" ]]; then
+        bts_pass "chained EXIT handler ran"
+    else
+        bts_fail "chained EXIT handler did not run"
+    fi
 
     _bts_write "${tmp}/chain_TEST.sh" <<'EOF'
 suite_chain() {
@@ -595,11 +644,12 @@ EOF
         bts_fail "raw log=$(printf '%q' "$body")"
     fi
 
-    _bts_write "${tmp}/badwrite_TEST.sh" <<'EOF'
+    _bts_write "${tmp}/badwrite_TEST.sh" <<EOF
 suite_badwrite() {
     bts_pass "ok"
-    rm -f "${bts_config[counts_file]}"
-    mkdir "${bts_config[counts_file]}"
+    rm -f "\${bts_config[counts_file]}"
+    mkdir "\${bts_config[counts_file]}"
+    trap 'printf side > "${tmp}/badwrite.side"' EXIT
 }
 EOF
     _bts_capture "$log" "${tmp}/badwrite_TEST.sh"
@@ -609,6 +659,11 @@ EOF
         bts_pass "failed counts write is not a pass"
     else
         bts_fail "badwrite log=$(printf '%q' "$body")"
+    fi
+    if [[ "$(cat "${tmp}/badwrite.side" 2>/dev/null || true)" == "side" ]]; then
+        bts_pass "failed counts write still runs the EXIT handler"
+    else
+        bts_fail "failed counts write suppressed the EXIT handler"
     fi
 
     _bts_write "${tmp}/blankexit_TEST.sh" <<'EOF'
@@ -678,5 +733,54 @@ EOF
         bts_fail "root proof rc=${root_rc} euid=$(printf '%q' "$id_got") find=$(printf '%q' "$(cat "${tmp}/which-find" 2>/dev/null || true)") args=$(printf '%q' "$(cat "${tmp}/find.args" 2>/dev/null || true)") err=$(printf '%q' "$(cat "${tmp}/root.err" 2>/dev/null || true)")"
     fi
 
+    rm -rf "$tmp"
+}
+
+suite_run_sort_fail() {
+    local tmp log
+    tmp="$(mktemp -d)"
+    log="${tmp}/fail.log"
+    mkdir -p "${tmp}/bin"
+    cat >"${tmp}/bin/sort" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+    chmod +x "${tmp}/bin/sort"
+    _bts_write "${tmp}/ran_TEST.sh" <<EOF
+suite_ran() { printf ran > "${tmp}/ran"; bts_pass ran; }
+EOF
+    PATH="${tmp}/bin:${PATH}" _bts_capture "$log" "${tmp}/ran_TEST.sh"
+    if [[ "$_BTS_RC" -ne 0 && ! -f "${tmp}/ran" ]]; then
+        bts_pass "failed sort does not pass with zero suites"
+    else
+        bts_fail "sort fail rc=${_BTS_RC} ran=$(printf '%q' "$(cat "${tmp}/ran" 2>/dev/null || true)")"
+    fi
+    rm -rf "$tmp"
+}
+
+suite_run_find_partial() {
+    local tmp log real_find
+    tmp="$(mktemp -d)"
+    log="${tmp}/fail.log"
+    real_find="$(command -v find)"
+    mkdir -p "${tmp}/tree" "${tmp}/bin"
+    _bts_write "${tmp}/tree/ok_TEST.sh" <<EOF
+suite_ok() { printf ran > "${tmp}/ran"; bts_pass ok; }
+EOF
+    cat >"${tmp}/bin/find" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "${tmp}/tree" ]]; then
+    printf '%s\n' "${tmp}/tree/ok_TEST.sh"
+    exit 1
+fi
+exec "${real_find}" "\$@"
+EOF
+    chmod +x "${tmp}/bin/find"
+    PATH="${tmp}/bin:${PATH}" _bts_capture "$log" "${tmp}/tree"
+    if [[ "$_BTS_RC" -ne 0 && ! -f "${tmp}/ran" ]]; then
+        bts_pass "partial find failure does not run the listed file"
+    else
+        bts_fail "partial find rc=${_BTS_RC} ran=$(printf '%q' "$(cat "${tmp}/ran" 2>/dev/null || true)") err=$(printf '%q' "$_BTS_ERR")"
+    fi
     rm -rf "$tmp"
 }

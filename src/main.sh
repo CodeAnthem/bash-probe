@@ -191,13 +191,11 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
             exit 1
         fi
         bts_config[clean]=1
-        if _bts_writeCounts; then
-            # The file's EXIT trap must not replace this success record.
-            trap - EXIT
-        else
-            trap - EXIT
+        if ! _bts_writeCounts; then
+            # Leave the current EXIT trap installed. It still runs.
             exit 1
         fi
+        # The trap stays. _bts_writeCounts will not replace a clean=1 record.
         if ((bts_config[failed] > 0)); then
             exit 1
         fi
