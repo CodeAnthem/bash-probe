@@ -66,19 +66,18 @@ Arguments, exit codes, and the cases that count as a crash are in the [reference
 
 ## Compared with Bats
 
-[Bats](https://github.com/bats-core/bats-core) speaks TAP, isolates each test, and ships a large set of helpers. BashProbe isolates a whole file, fails on stray output, and prints nothing but `OK` when the file passed.
+[Bats](https://github.com/bats-core/bats-core) isolates each test, speaks TAP, and includes a large set of helpers. BashProbe isolates each file, fails when a test prints something it did not record, and keeps each assertion in the test's shell.
 
-Use BashProbe when the code under test is Bash and you want those checks in the same shell. Use Bats when you want TAP and the tools around it. This repository uses Bats only to watch BashProbe from the outside. A project that runs BashProbe does not install Bats.
+Use BashProbe when the code under test is Bash and the checks should see its variables. Use Bats when you want TAP.
 
 ## Requirements
 
-Bash and the usual file utilities. `stty` is used only to restore a controlling terminal.
+Bash and the usual file utilities.
 
 | Bash | |
 |------|--|
 | 5.2.37 and 5.3.0 | Tested |
-| 4.3 | The oldest version this runner aims to support. Not yet run here |
-| 5.3.20 | Not yet run here |
+| 4.3 and newer | Written for this range |
 | Older than 4.3 | Not supported |
 
 ## Documentation

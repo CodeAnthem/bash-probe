@@ -30,6 +30,7 @@ Do not assign `bts_config`, any name starting with `_bts_`, or any name starting
 
 | Call | Arguments | Effect |
 |------|-----------|--------|
+| `bts` | `[-f] [--log PATH] [--selftest] [--debug] [PATH ...]` | Run the given files and directories |
 | `bts_pass` | `<label>` | Count a pass. Printed only with `-f` |
 | `bts_fail` | `<label>` | Count a failure, append it to the fail log, print it with `-f` |
 | `bts_section` | `<title>` | A group heading, printed only with `-f` |
