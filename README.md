@@ -9,7 +9,7 @@
 
 BashProbe runs Bash test files. Each `*_TEST.sh` file is a separate process. A clean run prints `OK`. A failure prints `FAIL`, the number of failures, and the path of a log that lists them. Output the test did not record is a failure. The terminal is restored after every file.
 
-## What you get
+## Features
 
 - Tests stay Bash. An assertion runs in the test's shell, so a variable it sets is still there for the next check.
 - One file is one process. A crashed file does not take the next file with it.
@@ -45,7 +45,17 @@ suite_temp() {
 }
 ```
 
-Suites run in `LC_ALL=C` order. In this file, `suite_lookup` runs before `suite_temp`.
+Suites run in `LC_ALL=C` order. In this file, `suite_lookup` runs before `suite_temp`. A passing run prints:
+
+```text
+OK
+```
+
+A failed check prints the failure count and the log path:
+
+```text
+FAIL 1 .bashTestSuite.fail.log
+```
 
 ## Writing a test
 
@@ -53,12 +63,12 @@ Record a result with `bts_pass` or `bts_fail`, or with one helper. A helper reco
 
 | Call | Use |
 |------|-----|
-| `assert_eq`, `assert_ne` | Compare two strings |
-| `assert_contains`, `assert_not_contains` | Look for a substring |
-| `assert_rc` | Run a command in this shell and check its status |
-| `assert_capture` | Run a command and keep its output and status |
-| `bts_fixture` | Create a temporary directory for this file |
-| `bts_section` | A heading, printed only with `-f` |
+| [`assert_eq`](docs/reference.md), [`assert_ne`](docs/reference.md) | Compare two strings |
+| [`assert_contains`](docs/reference.md), [`assert_not_contains`](docs/reference.md) | Look for a substring |
+| [`assert_rc`](docs/reference.md) | Run a command in this shell and check its status |
+| [`assert_capture`](docs/reference.md) | Run a command and keep its output and status |
+| [`bts_fixture`](docs/reference.md) | Create a temporary directory for this file |
+| [`bts_section`](docs/reference.md) | A heading, printed only with `-f` |
 
 Define `bts_setup` to run once before the suites, and `bts_teardown` to run once after they return. Teardown also runs when a suite returns non-zero. It does not run when the file calls `exit`.
 
@@ -76,9 +86,11 @@ Bash and the usual file utilities.
 
 | Bash | |
 |------|--|
-| 5.2.37 and 5.3.0 | Tested |
-| 4.3 and newer | Written for this range |
-| Older than 4.3 | Not supported |
+| 5.2.37 | Verified |
+| 5.3.0 | Verified |
+| 4.3 | Unverified |
+| 5.3.20 | Unverified |
+| Older than 4.3 | Unsupported |
 
 ## Documentation
 

@@ -30,6 +30,6 @@ These calls are not test commands. They are not in the reference.
 | `bts_status` |
 | `bts_warn` |
 
-Versions are in `VERSION`. The release workflow checks out that exact commit, runs the same `check` matrix as pull requests, and only then may publish. Tags look like `v0.3.0` and are not moved. The LOC badge counts `src/**/*.sh` on `main` and on manual dispatch. It does not run on pull requests. Before 1.0.0, a breaking change is allowed only in a minor version and must be described in `CHANGELOG.md`. A patch does not change the contract. A dev-tool pin change does not by itself require a release.
+Versions are in `VERSION`. The `main` ruleset requires `check (5.2.37)`, `check (5.3.0)`, and `docs`. The release workflow runs those checks, then publishes the changelog section for that version. Tags look like `v0.3.0` and are not moved. The LOC badge counts `src/**/*.sh` on `main` and on manual dispatch. It does not run on pull requests. Before 1.0.0, a breaking change is allowed only in a minor version and must be described in `CHANGELOG.md`. A patch does not change the contract. A dev-tool pin change does not by itself require a release.
 
 Do not commit `.cache/` or a fail log.

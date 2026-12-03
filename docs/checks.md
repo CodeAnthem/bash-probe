@@ -13,4 +13,4 @@ These compare structured contracts with the source. Editing the prose does not r
 
 ## Manual review
 
-A person still has to decide whether the prose teaches the runner, whether a limitation is complete, and whether a contract change was approved. Interactive use is not executed here.
+Static validation does not establish semantic correctness. A person still has to decide whether the prose teaches the runner, whether a limitation is complete, and whether a contract change was approved. Interactive use is not executed here.
