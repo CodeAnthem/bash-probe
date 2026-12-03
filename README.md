@@ -86,11 +86,18 @@ Bash and the usual file utilities.
 
 | Bash | |
 |------|--|
-| 5.2.37 | Verified |
-| 5.3.0 | Verified |
-| 4.3 | Unverified |
-| 5.3.20 | Unverified |
+| 4.3.48 | Verified. Latest 4.3 patch. Earlier 4.3 patches were not run. |
+| 4.4.23 | Verified. Latest 4.4 patch. |
+| 5.0.18 | Verified. Latest 5.0 patch. |
+| 5.1.16 | Verified. Latest 5.1 patch. |
+| 5.2.37 | Verified. Latest 5.2 patch. |
+| 5.3.0 | Verified. |
+| 5.3.20 | Verified. Latest upstream release. |
 | Older than 4.3 | Unsupported |
+
+4.3.48 is the only 4.3 patch the suite has executed. An earlier 4.3 patch is not a verified interpreter.
+
+Bash before 5.2 does not report `kill` of the shell from an EXIT trap as a signal status. A signal delivered by another process is still that status, including before 5.2. The runner records the status Bash returns.
 
 ## Documentation
 

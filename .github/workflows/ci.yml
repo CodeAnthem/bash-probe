@@ -8,7 +8,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  versions:
+    runs-on: ubuntu-24.04
+    outputs:
+      all: ${{ steps.v.outputs.all }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - id: v
+        name: interpreter list
+        run: bash dev/compatibility/versions.sh
+
   docs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -18,26 +32,30 @@ jobs:
         run: bash dev/docs.sh
 
   check:
+    needs: versions
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        bash: ["5.2.37", "5.3.0"]
+        bash: ${{ fromJSON(needs.versions.outputs.all) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: build pinned bash
-        run: bash dev/tools.sh "bash-${{ matrix.bash }}"
-      - name: use pinned bash
-        run: echo "${HOME}/.cache/bash-probe/tools/bash-${{ matrix.bash }}/bin" >> "$GITHUB_PATH"
-      - name: bash version
-        run: bash -c '[[ "$(printf "%s.%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}")" == "${{ matrix.bash }}" ]]'
+      - name: pinned bash
+        uses: ./.github/actions/bash
+        with:
+          version: ${{ matrix.bash }}
+          cache-name: bash-probe
       - name: selftest
         run: bash dev/selftest.sh
-      - name: shellcheck
-        run: bash dev/shellcheck.sh
       - name: contract
         run: bash dev/contract.sh
+      - name: shellcheck
+        if: matrix.bash == '5.3.0'
+        run: bash dev/shellcheck.sh
+      - name: cache trust
+        if: matrix.bash == '5.3.0'
+        run: bash dev/compatibility/cache_TEST.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

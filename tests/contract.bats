@@ -342,6 +342,28 @@ suite_signal() {
 }
 EOF
     run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/signal_TEST.sh"
+    # Bash 5.2 and newer report kill from an EXIT trap as signal 143.
+    # Older Bash keeps the status the shell already had. That limit is the
+    # EXIT trap, not a signal delivered by another process.
+    if ((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 2))); then
+        [ "$status" -eq 1 ]
+        grep -q '^CRASH rc=143$' "${FIX}/fail.log"
+    else
+        [ "$status" -eq 0 ]
+        [ "$stderr" = "OK" ]
+        [ ! -f "${FIX}/fail.log" ]
+    fi
+}
+
+@test "an external signal after successful accounting is a crash" {
+    _write "${FIX}/external_TEST.sh" <<'EOF'
+suite_external() {
+    bts_pass "ok"
+    ( sleep 0.2; kill -TERM $$ ) &
+    sleep 5
+}
+EOF
+    run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/external_TEST.sh"
     [ "$status" -eq 1 ]
     grep -q '^CRASH rc=143$' "${FIX}/fail.log"
 }

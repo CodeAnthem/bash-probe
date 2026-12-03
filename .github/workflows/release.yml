@@ -20,7 +20,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha }}
+      - name: version matches the tree
+        env:
+          SHA: ${{ inputs.sha }}
+          VERSION: ${{ inputs.version }}
+        run: bash dev/compatibility/release-guard.sh
+
+  versions:
+    runs-on: ubuntu-24.04
+    outputs:
+      all: ${{ steps.v.outputs.all }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha }}
+      - id: v
+        name: interpreter list
+        run: bash dev/compatibility/versions.sh
+
   docs:
+    needs: guard
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -31,45 +57,32 @@ jobs:
         run: bash dev/docs.sh
 
   check:
+    needs: [guard, versions]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        bash: ["5.2.37", "5.3.0"]
+        bash: ${{ fromJSON(needs.versions.outputs.all) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.sha }}
-      - name: version matches the tree
-        env:
-          SHA: ${{ inputs.sha }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$(git rev-parse HEAD)" = "$SHA"
-          git fetch origin main
-          git merge-base --is-ancestor "$SHA" origin/main
-          test "$(tr -d '[:space:]' < VERSION)" = "$VERSION"
-          grep -Fx "## $VERSION" CHANGELOG.md
-          git fetch --tags origin
-          if git rev-parse "v${VERSION}" >/dev/null 2>&1; then
-            echo "tag v${VERSION} already exists" >&2
-            exit 1
-          fi
-      - name: build pinned bash
-        run: bash dev/tools.sh "bash-${{ matrix.bash }}"
-      - name: use pinned bash
-        run: echo "${HOME}/.cache/bash-probe/tools/bash-${{ matrix.bash }}/bin" >> "$GITHUB_PATH"
-      - name: bash version
-        run: bash -c '[[ "$(printf "%s.%s.%s" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}")" == "${{ matrix.bash }}" ]]'
-      - name: checks
-        run: |
-          bash dev/selftest.sh
-          bash dev/shellcheck.sh
-          bash dev/contract.sh
+      - name: pinned bash
+        uses: ./.github/actions/bash
+        with:
+          version: ${{ matrix.bash }}
+          cache-name: bash-probe
+      - name: selftest
+        run: bash dev/selftest.sh
+      - name: contract
+        run: bash dev/contract.sh
+      - name: shellcheck
+        if: matrix.bash == '5.3.0'
+        run: bash dev/shellcheck.sh
+      - name: cache trust
+        if: matrix.bash == '5.3.0'
+        run: bash dev/compatibility/cache_TEST.sh
 
   publish:
     needs: [check, docs]

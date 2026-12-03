@@ -497,7 +497,9 @@ EOF
         out="$(mktemp)"
         err="$(mktemp)"
         _BTS_RC=0
-        "$_BTS_RUN" "${flags[@]}" --log "$log" "${tmp}/clean_TEST.sh" >"$out" 2>"$err" || _BTS_RC=$?
+        # Bash 4.3 treats an empty "${flags[@]}" as unbound when nounset is on.
+        # shellcheck disable=SC2086
+        "$_BTS_RUN" ${flags[@]+"${flags[@]}"} --log "$log" "${tmp}/clean_TEST.sh" >"$out" 2>"$err" || _BTS_RC=$?
         if [[ "$_BTS_RC" -eq 0 && ! -s "$out" ]]; then
             bts_pass "clean ${mode} stdout is empty"
         else
@@ -543,7 +545,8 @@ EOF
             debug) flags=(--debug) ;;
         esac
         for name in forged_out forged_err blank_out blank_err unterminated_out unterminated_err nul_out nul_err binary_out binary_err; do
-            _bts_capture "$log" "${flags[@]}" "${tmp}/${name}_TEST.sh"
+            # shellcheck disable=SC2086
+            _bts_capture "$log" ${flags[@]+"${flags[@]}"} "${tmp}/${name}_TEST.sh"
             if [[ "$_BTS_RC" -eq 1 ]]; then
                 bts_pass "${name} is a failure in ${mode}"
             else
@@ -715,11 +718,38 @@ suite_signal() {
 }
 EOF
     _bts_capture "$log" "${tmp}/signal_TEST.sh"
-    _bts_expect_rc "signal after accounting is not a pass" 1
-    if grep -q '^CRASH rc=143$' "$log"; then
-        bts_pass "signal after accounting is a crash"
+    # Bash 5.2 and newer report kill -TERM $$ inside an EXIT trap as 143.
+    # Older Bash keeps the status the shell already had, which here is 0.
+    # That limit is the EXIT trap, not a signal delivered by another process.
+    if ((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 2))); then
+        _bts_expect_rc "signal after accounting is not a pass" 1
+        if grep -q '^CRASH rc=143$' "$log"; then
+            bts_pass "signal after accounting is a crash"
+        else
+            bts_fail "signal log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+        fi
     else
-        bts_fail "signal log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+        _bts_expect_rc "EXIT kill is not a signal status before Bash 5.2" 0
+        if [[ "$_BTS_ERR" == "OK" && ! -f "$log" ]]; then
+            bts_pass "EXIT kill keeps status 0 before Bash 5.2"
+        else
+            bts_fail "signal before 5.2 rc=${_BTS_RC} err=$(printf '%q' "$_BTS_ERR") log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
+        fi
+    fi
+
+    _bts_write "${tmp}/external_TEST.sh" <<'EOF'
+suite_external() {
+    bts_pass "ok"
+    ( sleep 0.2; kill -TERM $$ ) &
+    sleep 5
+}
+EOF
+    _bts_capture "$log" "${tmp}/external_TEST.sh"
+    _bts_expect_rc "external signal after accounting is not a pass" 1
+    if grep -q '^CRASH rc=143$' "$log"; then
+        bts_pass "external signal after accounting is a crash"
+    else
+        bts_fail "external signal log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
     fi
 
     _bts_write "${tmp}/handlerfail_TEST.sh" <<'EOF'
