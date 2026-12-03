@@ -1,6 +1,8 @@
 # Contributing
 
-Verified interpreters: Bash 5.2.37 and 5.3.0. Bash 4.3 is still the intended floor and is not verified. Git, `curl`, `gpg`, `make`, and `sha256sum` are used by `bash dev/tools.sh`. `bash dev/tools.sh bash-5.2.37` and `bash-5.3.0` delegate the build to `dev/compatibility/bash.sh`. CI builds those versions from `dev/compatibility/pins.sh` only after the maintainer signature and the SHA-256 both match, then runs the same checks on each. The 5.2.37 build adds `-Wno-error=implicit-function-declaration` because GCC 14 rejects an implicit `write` in that release's bundled termcap. It does not run Bash 4.3.
+Verified interpreters are listed in the README. `dev/compatibility/versions.txt` is the list CI and the release workflow both run, in parallel. `check (5.2.37)`, `check (5.3.0)`, and `docs` are the required checks. Do not remove 5.2.37 or 5.3.0 from that file. ShellCheck runs once, in the 5.3.0 job.
+
+Git, `curl`, `gpg`, `make`, `patch`, and `sha256sum` are used by `bash dev/tools.sh bash-<version>`. That command delegates to `dev/compatibility/bash.sh`. A build is kept only when the tarball and each official patch match the maintainer signature and the SHA-256 in `dev/compatibility/pins.sh` and `dev/compatibility/patches.sha256`, the installed tree is owned by the current user and is not writable by the group or other users, and `bash --version` matches the pin. A cache that fails those checks is not executed. GCC 14 needs `-Wno-error=implicit-function-declaration`, `-Wno-error=implicit-int`, `-Wno-error=incompatible-pointer-types`, and `-Wno-error=int-conversion` for Bash older than 5.3. Bash 5.2.37's bundled termcap is the implicit `write` that started that set.
 
 ```bash
 bash dev/tools.sh

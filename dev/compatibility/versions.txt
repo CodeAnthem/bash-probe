@@ -1,0 +1,9 @@
+# Every line is one CI interpreter. 5.2.37 and 5.3.0 are required check names.
+# Do not remove them. The others run in parallel and are not required checks.
+5.2.37
+5.3.0
+4.3.48
+4.4.23
+5.0.18
+5.1.16
+5.3.20

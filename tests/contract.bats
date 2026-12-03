@@ -342,8 +342,15 @@ suite_signal() {
 }
 EOF
     run --separate-stderr "$RUN" --log "${FIX}/fail.log" "${FIX}/signal_TEST.sh"
-    [ "$status" -eq 1 ]
-    grep -q '^CRASH rc=143$' "${FIX}/fail.log"
+    # Bash 5.2 and newer report this kill as signal 143. Older Bash exits 0.
+    if ((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 2))); then
+        [ "$status" -eq 1 ]
+        grep -q '^CRASH rc=143$' "${FIX}/fail.log"
+    else
+        [ "$status" -eq 0 ]
+        [ "$stderr" = "OK" ]
+        [ ! -f "${FIX}/fail.log" ]
+    fi
 }
 
 @test "bts_fail inside an EXIT handler is counted" {
