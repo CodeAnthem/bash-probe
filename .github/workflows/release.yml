@@ -20,6 +20,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha }}
+      - name: documentation
+        run: bash dev/docs.sh
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -62,7 +72,7 @@ jobs:
           bash dev/contract.sh
 
   publish:
-    needs: check
+    needs: [check, docs]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -84,9 +94,10 @@ jobs:
           git fetch origin main
           git merge-base --is-ancestor "$SHA" origin/main
           test "$(tr -d '[:space:]' < VERSION)" = "$VERSION"
+          bash dev/release-notes.sh "$VERSION" > release-notes.md
           git tag "v${VERSION}" "$SHA"
           git push origin "refs/tags/v${VERSION}"
           git fetch origin "refs/tags/v${VERSION}"
           test "$(git rev-parse "v${VERSION}^{}")" = "$SHA"
-          gh release create "v${VERSION}" --target "$SHA" --title "v${VERSION}" --notes "BashProbe ${VERSION}"
+          gh release create "v${VERSION}" --target "$SHA" --title "v${VERSION}" --notes-file release-notes.md
           test "$(gh release view "v${VERSION}" --json tagName --jq .tagName)" = "v${VERSION}"
