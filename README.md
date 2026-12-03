@@ -72,7 +72,7 @@ Use BashProbe when the code under test is Bash and you want those checks in the 
 
 ## Requirements
 
-Bash, plus `find`, `sort`, `mktemp`, `mkdir`, `rm`, and `cat`. `stty` is used only to restore a controlling terminal.
+Bash and the usual file utilities. `stty` is used only to restore a controlling terminal.
 
 | Bash | |
 |------|--|
