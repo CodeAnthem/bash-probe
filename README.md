@@ -74,6 +74,12 @@ Define `bts_setup` to run once before the suites, and `bts_teardown` to run once
 
 Arguments, exit codes, and the cases that count as a crash are in the [reference](docs/reference.md).
 
+## Example
+
+[Shelf](examples/shelf/shelf.sh) stores one note per file. [examples/shelf/verify.sh](examples/shelf/verify.sh) runs the program and the runner. The suite passes. Separate files are an assertion failure, a crash, a leak, and a setup failure, and the script checks each of those results. The picture is a rendering of the formatted passing run.
+
+![Formatted shelf suite](examples/shelf/recordings/suite.png)
+
 ## Compared with Bats
 
 [Bats](https://github.com/bats-core/bats-core) isolates each test, speaks TAP, and includes a large set of helpers. BashProbe isolates each file, fails when a test prints something it did not record, and keeps each assertion in the test's shell.
