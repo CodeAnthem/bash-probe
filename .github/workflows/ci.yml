@@ -53,6 +53,9 @@ jobs:
       - name: shellcheck
         if: matrix.bash == '5.3.0'
         run: bash dev/shellcheck.sh
+      - name: cache trust
+        if: matrix.bash == '5.3.0'
+        run: bash dev/compatibility/cache_TEST.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

@@ -720,6 +720,7 @@ EOF
     _bts_capture "$log" "${tmp}/signal_TEST.sh"
     # Bash 5.2 and newer report kill -TERM $$ inside an EXIT trap as 143.
     # Older Bash keeps the status the shell already had, which here is 0.
+    # That limit is the EXIT trap, not a signal delivered by another process.
     if ((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 2))); then
         _bts_expect_rc "signal after accounting is not a pass" 1
         if grep -q '^CRASH rc=143$' "$log"; then
@@ -734,6 +735,21 @@ EOF
         else
             bts_fail "signal before 5.2 rc=${_BTS_RC} err=$(printf '%q' "$_BTS_ERR") log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
         fi
+    fi
+
+    _bts_write "${tmp}/external_TEST.sh" <<'EOF'
+suite_external() {
+    bts_pass "ok"
+    ( sleep 0.2; kill -TERM $$ ) &
+    sleep 5
+}
+EOF
+    _bts_capture "$log" "${tmp}/external_TEST.sh"
+    _bts_expect_rc "external signal after accounting is not a pass" 1
+    if grep -q '^CRASH rc=143$' "$log"; then
+        bts_pass "external signal after accounting is a crash"
+    else
+        bts_fail "external signal log=$(printf '%q' "$(cat "$log" 2>/dev/null || true)")"
     fi
 
     _bts_write "${tmp}/handlerfail_TEST.sh" <<'EOF'

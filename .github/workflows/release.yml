@@ -80,6 +80,9 @@ jobs:
       - name: shellcheck
         if: matrix.bash == '5.3.0'
         run: bash dev/shellcheck.sh
+      - name: cache trust
+        if: matrix.bash == '5.3.0'
+        run: bash dev/compatibility/cache_TEST.sh
 
   publish:
     needs: [check, docs]
