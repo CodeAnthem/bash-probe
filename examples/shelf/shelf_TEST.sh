@@ -37,6 +37,22 @@ suite_store() {
     assert_capture out err rc -- "$shelf_app" get absent
     assert_eq "$rc" 1 "missing note fails"
     assert_contains "$err" "missing" "missing note says so"
+    printf 'secret\n' >"${shelf}/../shelf-secret"
+    assert_capture out err rc -- "$shelf_app" get ../shelf-secret
+    assert_eq "$rc" 2 "slash read is usage"
+    assert_not_contains "$out" "secret" "slash read did not return the neighbour"
+    assert_capture out err rc -- "$shelf_app" get .
+    assert_eq "$rc" 2 "dot read is usage"
+    assert_capture out err rc -- "$shelf_app" get ..
+    assert_eq "$rc" 2 "dotdot read is usage"
+    assert_capture out err rc -- "$shelf_app" add . stolen
+    assert_eq "$rc" 2 "dot write is usage"
+    assert_capture out err rc -- "$shelf_app" add .. stolen
+    assert_eq "$rc" 2 "dotdot write is usage"
+    assert_capture out err rc -- "$shelf_app" add ../shelf-secret stolen
+    assert_eq "$rc" 2 "slash write is usage"
+    secret_now="$(cat -- "${shelf}/../shelf-secret")"
+    assert_eq "$secret_now" "secret" "neighbour was not replaced"
     bts_pass "stored in this shell"
     shelf_stored="alpha"
 }

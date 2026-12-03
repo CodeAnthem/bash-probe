@@ -21,7 +21,7 @@
 | crash | `shelf_crash_TEST.sh` | the log contains `CRASH rc=9` |
 | leak | `shelf_leak_TEST.sh` | the log contains `LEAK` |
 | discovery | a directory with `setup_TEST.sh` | that file is not collected; the other file passes |
-| the program | add, list, get | the file is written; a slash name exits 2; a missing note exits 1 |
+| the program | add, list, get | the file is written; a slash name exits 2; a missing note exits 1; `.`, `..`, and a slash are rejected for both get and add, and a neighbour file is left unchanged |
 
 Do not point the runner at this directory. The failure, crash, leak, and setup files are supposed to fail. The verification script runs them one at a time and checks the failure.
 

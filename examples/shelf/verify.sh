@@ -36,6 +36,20 @@ grep -q 'usage' "${work}/err" || fail "usage text"
 [[ "$miss_rc" -eq 1 ]] || fail "missing rc=$miss_rc"
 grep -q 'missing' "${work}/miss.err" || fail "missing text"
 [[ -s "${SHELF_DIR}/alpha" ]] || fail "note was not written"
+printf 'secret\n' >"${work}/secret"
+set +e
+"$interp" "${here}/shelf.sh" get ../secret >"${work}/trav.out" 2>"${work}/trav.err"
+trav_rc=$?
+"$interp" "${here}/shelf.sh" get . >"${work}/dot.out" 2>"${work}/dot.err"
+dot_rc=$?
+"$interp" "${here}/shelf.sh" get .. >"${work}/dotdot.out" 2>"${work}/dotdot.err"
+dotdot_rc=$?
+"$interp" "${here}/shelf.sh" add .. stolen >"${work}/add.out" 2>"${work}/add.err"
+add_rc=$?
+set -e
+[[ "$trav_rc" -eq 2 && "$dot_rc" -eq 2 && "$dotdot_rc" -eq 2 && "$add_rc" -eq 2 ]] || fail "name rc trav=$trav_rc dot=$dot_rc dotdot=$dotdot_rc add=$add_rc"
+[[ "$(cat "${work}/trav.out")" != *secret* ]] || fail "get read outside the shelf"
+[[ "$(cat "${work}/secret")" == "secret" ]] || fail "add wrote outside the shelf"
 
 printf 'verify: passing suite\n' >&2
 mark="$(mktemp -d)"

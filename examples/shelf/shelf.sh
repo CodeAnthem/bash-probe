@@ -5,11 +5,16 @@ set -euo pipefail
 dir="${SHELF_DIR:?}"
 cmd="${1:-}"
 
+shelf_name_ok() {
+    local name="$1"
+    [[ -n "$name" && "$name" != */* && "$name" != "." && "$name" != ".." ]]
+}
+
 case "$cmd" in
     add)
         name="${2:-}"
         text="${3:-}"
-        if [[ -z "$name" || "$name" == */* || "$name" == "." || "$name" == ".." || -z "$text" ]]; then
+        if ! shelf_name_ok "$name" || [[ -z "$text" ]]; then
             printf 'usage: shelf add NAME TEXT\n' >&2
             exit 2
         fi
@@ -22,7 +27,11 @@ case "$cmd" in
         ;;
     get)
         name="${2:-}"
-        if [[ -z "$name" || ! -f "${dir}/${name}" ]]; then
+        if ! shelf_name_ok "$name"; then
+            printf 'usage: shelf add|list|get\n' >&2
+            exit 2
+        fi
+        if [[ ! -f "${dir}/${name}" ]]; then
             printf 'missing\n' >&2
             exit 1
         fi
