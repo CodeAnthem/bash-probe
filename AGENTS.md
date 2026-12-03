@@ -21,7 +21,7 @@ A behavioral change updates every item that the change affects:
 - The reference and the usage documentation.
 - Configuration and compatibility documentation.
 - Feature, regression, and integration tests.
-- Examples.
+- Examples and `examples/shelf/`. A change that affects a public command keeps that command's row in `examples/shelf/COVERAGE.md` honest, and `bash examples/shelf/verify.sh` must still pass on every interpreter in `dev/compatibility/versions.txt`. Do not drop a row or weaken a negative case to make that script pass.
 - `CHANGELOG.md`.
 
 If one of those does not need to change, say so in the pull request and why.

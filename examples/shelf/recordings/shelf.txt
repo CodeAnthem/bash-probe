@@ -1,0 +1,5 @@
+$ shelf list
+alpha
+beta
+$ shelf get alpha
+hello

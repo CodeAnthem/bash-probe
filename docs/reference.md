@@ -2,6 +2,8 @@
 
 `bash src/main.sh` runs the files and directories you pass. Source `src/main.sh` when you want the helpers in the current shell without starting a run.
 
+The [shelf example](../examples/shelf/COVERAGE.md) uses every command below, including a failure, a crash, a leak, setup, teardown, and a value remembered across suites.
+
 ## Runner
 
 ```text

@@ -77,6 +77,8 @@ jobs:
         run: bash dev/selftest.sh
       - name: contract
         run: bash dev/contract.sh
+      - name: demonstration
+        run: bash examples/shelf/verify.sh
       - name: shellcheck
         if: matrix.bash == '5.3.0'
         run: bash dev/shellcheck.sh

@@ -1,0 +1,40 @@
+
+  +========================================================+
+  |  Suite: store
+  +========================================================+
+
+  +========================================================+
+  |  store
+  +========================================================+
+  [OK] add a note
+  [OK] capture out
+  [OK] get status
+  [OK] stored text
+  [OK] not the other note
+  [OK] text contains hello contains: hello
+  [OK] get did not miss excludes: missing
+  [OK] capture out
+  [OK] list names the note contains: alpha
+  [OK] capture out
+  [OK] slash name is usage
+  [OK] usage names the command contains: usage
+  [OK] capture out
+  [OK] missing note fails
+  [OK] missing note says so contains: missing
+  [OK] stored in this shell
+
+  +========================================================+
+  |  Suite: store_again
+  +========================================================+
+  [OK] same shell remembers the note
+  [OK] note file remains
+
+
+  +========================================================+
+  |  Test summary
+  +========================================================+
+  Passed: 18
+  Failed: 0
+  Total:  18
+
+  [OK] - All tests passed
