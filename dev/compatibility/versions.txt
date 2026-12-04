@@ -1,5 +1,5 @@
-# Every line is one CI interpreter. 5.2.37 and 5.3.0 are required check names.
-# Do not remove them. The others run in parallel and are not required checks.
+# Every line is a required check (<version>). docs is required as well.
+# Do not remove 5.2.37 or 5.3.0.
 5.2.37
 5.3.0
 4.3.48
